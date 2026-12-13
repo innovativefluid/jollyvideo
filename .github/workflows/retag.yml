@@ -1,0 +1,25 @@
+name: Retag
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  retag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          while read t c; do git tag -f -a "$t" -m "Jollyvideo ${t#v}" "$c"; done <<'EOF'
+          v0.2.0 e217822be0c811767a0a315454279a5350e28939
+          v0.3.0 7d82c2b859ee4562c9af1b8bb14f56846c1170f1
+          v0.3.1 4907b8bd3c6f8fba7237142af7b366ff25a246d1
+          v0.3.2 2635c060b625a718bc79412e9e9bf45f3e43e7e9
+          v0.4.0 4dcaaf211625f2f8ba675828978371bfadb9aea5
+          v0.5.0 c008acc4e8ac793a17426de96fd08e8bc94ee50c
+          v0.6.0 92f199170864bac0ce07cbef58c15abaaca4fceb
+          v0.6.1 e6666477b35860a4e4d591621b9813d4a877d8f1
+          EOF
+          git push --force origin --tags
+          git push origin --delete maintenance storyboards
