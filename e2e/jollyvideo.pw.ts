@@ -5,6 +5,8 @@
  */
 import { TestId } from '@sharkord/shared';
 import type { Page } from '@playwright/test';
+import { mkdir, writeFile } from 'fs/promises';
+import path from 'path';
 import { expect, loginAs, test } from './fixtures';
 
 test.use({
@@ -16,6 +18,20 @@ test.use({
 });
 // a retry would find the server's player as the first try left it
 test.describe.configure({ retries: 0 });
+
+// what the browser said, and what it showed, when the test fails (uploaded with the CI artifact)
+const consoleLines: string[] = [];
+test.beforeEach(({ page }) => {
+  page.on('console', (message) => consoleLines.push(`[${message.type()}] ${message.text()}`));
+  page.on('pageerror', (error) => consoleLines.push(`[pageerror] ${error.message}`));
+});
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus) return;
+  const dir = `${path.dirname(process.env.JOLLYVIDEO_SCREENSHOT ?? 'jollyvideo.png')}/failure`;
+  await mkdir(dir, { recursive: true });
+  await page.screenshot({ path: `${dir}/page.png` }).catch(() => {});
+  await writeFile(`${dir}/console.txt`, consoleLines.join('\n'));
+});
 
 /** the widest picture any video element shows, and how far it has played */
 const streamVideo = (page: Page) =>
