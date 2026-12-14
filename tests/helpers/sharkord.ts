@@ -1,6 +1,6 @@
 import type { RouterRtpCodecCapability } from "mediasoup/types";
 
-/** the codecs of Sharkord's voice routers (apps/server/src/runtimes/voice.ts, v0.0.31) */
+/** the codecs of Sharkord's voice routers (apps/server/src/runtimes/voice.ts, v0.0.34) */
 export const SHARKORD_CODECS: RouterRtpCodecCapability[] = [
   { kind: "video", mimeType: "video/VP9", clockRate: 90000, parameters: { "profile-id": 0, "x-google-start-bitrate": 2000 } },
   { kind: "video", mimeType: "video/VP8", clockRate: 90000, parameters: { "x-google-start-bitrate": 2000 } },

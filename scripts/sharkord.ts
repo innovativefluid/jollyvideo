@@ -6,8 +6,8 @@
 import { rmSync } from "fs";
 import path from "path";
 
-const TAG = "v0.0.31";
-const COMMIT = "0da5bc193e45a8bd2d0ae46ef3c46c4a16cc7641";
+const TAG = "v0.0.34";
+const COMMIT = "861725e8368a5a88f439d767d118985384dc44ec";
 const target = path.join(import.meta.dir, "../.sharkord");
 
 const git = (...args: string[]) => {
