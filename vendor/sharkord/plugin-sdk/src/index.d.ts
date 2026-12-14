@@ -284,7 +284,13 @@ export interface EventPayloads {
         value: unknown;
     };
 }
-type SettingValueType<T extends TPluginSettingDefinition> = T['type'] extends 'string' ? string : T['type'] extends 'number' | 'channel' | 'role' ? number : T['type'] extends 'boolean' ? boolean : unknown;
+type SingleSettingValueType<T extends TPluginSettingDefinition> = T['type'] extends 'string' | 'secret' | 'enum' ? string : T['type'] extends 'number' | 'channel' | 'role' ? number : T['type'] extends 'boolean' ? boolean : unknown;
+type SettingValueType<T extends TPluginSettingDefinition> = [T] extends [
+    {
+        multiple: true;
+        type: 'enum' | 'channel' | 'role';
+    }
+] ? SingleSettingValueType<T>[] : SingleSettingValueType<T>;
 /**
  * Typed access to the settings you registered, keyed by their definitions. Pass
  * the definitions `as const` and both the keys and the value types follow.
@@ -501,6 +507,7 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
          * "edited" mark: the way to update a poll's counts on every vote.
          */
         setComponents(messageId: number, components: TPluginMessageComponent[] | null): Promise<void>;
+        /** deletes any message, not only your own, so a plugin can moderate */
         delete(messageId: number): Promise<void>;
         get(messageId: number): Promise<TJoinedMessage | undefined>;
         /** thread replies cannot be pinned */
@@ -680,6 +687,16 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
     users: {
         list(): Promise<TJoinedPublicUser[]>;
         get(userId: number): Promise<TJoinedPublicUser | undefined>;
+        /**
+         * Edits a user's public profile. A
+         * field you leave out keeps its value, `bio: null` clears it, and the
+         * `beforeProfileUpdate` hooks run as they do for the user's own edit.
+         */
+        update(userId: number, values: {
+            name?: string;
+            bio?: string | null;
+            profileColor?: string;
+        }): Promise<void>;
         ban(userId: number, reason?: string): Promise<void>;
         unban(userId: number): Promise<void>;
         kick(userId: number, reason?: string): Promise<void>;

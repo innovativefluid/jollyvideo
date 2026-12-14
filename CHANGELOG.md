@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+Needs Sharkord 0.0.34 or newer.
+
+- A popcorn mark beside a voice channel's name in the channel list while it plays a video, with the title on hover. A private channel's mark shows only to those who can see the channel.
+- Setting *Voice channels*: limit adding videos to some voice channels. What already plays elsewhere can still be controlled and stopped.
+- Setting *Moderator roles*: roles that can lock the player and control it while locked, besides members who can move members. `/watch-lock` is open to them too.
+
 ## 0.6.1
 
 Maintenance for Sharkord 0.0.31.

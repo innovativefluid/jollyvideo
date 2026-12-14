@@ -70,6 +70,9 @@ test('watches a video together in a voice channel', async ({ page }) => {
   await expect(panel.getByTitle('Sunset over the bay')).toBeVisible();
   await expectFrames(page);
 
+  // the voice channel's name in the sidebar gets a mark with the title
+  await expect(page.getByTestId(TestId.CHANNEL_ITEM).filter({ hasText: 'Voice' }).first().getByRole('img', { name: 'Playing: Sunset over the bay' })).toBeVisible({ timeout: 15_000 });
+
   // pointing at the bar shows where a click goes, with the chapter there
   const bar = (await panel.getByRole('slider', { name: 'Position' }).locator('..').boundingBox())!;
   await page.mouse.move(bar.x + bar.width * 0.75, bar.y + bar.height / 2);

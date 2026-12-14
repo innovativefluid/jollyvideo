@@ -9,7 +9,7 @@ import * as mediasoup from "mediasoup";
 import type { Router, Worker } from "mediasoup/types";
 import os from "os";
 import path from "path";
-import type { TCaptions, TPlayer, TViewer } from "../../src/contract";
+import type { TCaptions, TChannelPush, TPlayer, TViewer } from "../../src/contract";
 import { onLoad, onUnload } from "../../src/server/index";
 import { fakeHost, fakeYtDlp, script } from "../helpers/fake-host";
 import { SHARKORD_CODECS } from "../helpers/sharkord";
@@ -22,6 +22,18 @@ let host: ReturnType<typeof fakeHost>;
 const CHANNEL = 5;
 const USER = 1;
 const MODERATOR = 9;
+/** has the role an admin may pick as moderators */
+const ROLE_USER = 4;
+const ROLE = 42;
+/** may see the private channel */
+const INSIDER = 2;
+const PRIVATE_CHANNEL = 100;
+
+/** the last channel mark sent for `channelId`, and to whom (null = everyone) */
+const lastMark = (channelId: number) => {
+  const push = host.broadcasts.findLast((each) => (each.data as TChannelPush).channelId === channelId);
+  return push && { to: push.to, status: (push.data as TChannelPush).status };
+};
 
 const waitFor = async <T>(read: () => T | undefined, timeoutMs = 5000): Promise<T> => {
   const end = Date.now() + timeoutMs;
@@ -65,7 +77,7 @@ beforeAll(async () => {
   process.env.JOLLYVIDEO_FFMPEG = script(dir, "ffmpeg", "echo out_time_us=1000000\nexec sleep 60");
   worker = await mediasoup.createWorker({ logLevel: "error" });
   router = await worker.createRouter({ mediaCodecs: SHARKORD_CODECS });
-  host = fakeHost({ router, moderators: [MODERATOR], dataPath: path.join(dir, "data") });
+  host = fakeHost({ router, moderators: [MODERATOR], dataPath: path.join(dir, "data"), roles: { [ROLE_USER]: [ROLE] }, viewers: [INSIDER] });
   await onLoad(host.ctx as never);
 });
 
@@ -79,20 +91,25 @@ afterAll(async () => {
 
 describe("the server half", () => {
   it("registers its actions, commands, route and button", () => {
-    expect([...host.actions.keys()]).toEqual(["state", "add", "control", "captions"]);
-    expect([...host.actions.values()].every((action) => action.requires === "JOIN_VOICE_CHANNELS")).toBe(true);
+    expect(Object.fromEntries([...host.actions].map(([name, action]) => [name, action.requires]))).toEqual({
+      state: "JOIN_VOICE_CHANNELS",
+      add: "JOIN_VOICE_CHANNELS",
+      control: "JOIN_VOICE_CHANNELS",
+      playing: "USE_PLUGINS",
+      captions: "JOIN_VOICE_CHANNELS",
+    });
     expect(Object.fromEntries([...host.commands].map(([name, command]) => [name, command.requires]))).toEqual({
       watch: "JOIN_VOICE_CHANNELS",
       "watch-skip": "JOIN_VOICE_CHANNELS",
       "watch-stop": "JOIN_VOICE_CHANNELS",
-      "watch-lock": "MOVE_MEMBERS",
+      "watch-lock": "JOIN_VOICE_CHANNELS",
       "watch-update": "MANAGE_PLUGINS",
     });
     expect(host.commands.get("watch-update")!.ephemeral).toBe(true);
     expect([...host.routes.keys()]).toEqual(["/thumb/*"]);
     expect([...host.events.keys()]).toEqual(["user:left_voice", "user:joined_voice", "voice:runtime_closed"]);
-    expect(host.ui()).toEqual({ voice_controls: "JOIN_VOICE_CHANNELS" });
-    expect([...host.settings.keys()]).toEqual(["quality", "maxMinutes", "maxStreams", "updateYtDlp"]);
+    expect(host.ui()).toEqual({ voice_controls: "JOIN_VOICE_CHANNELS", channel_list_item: "USE_PLUGINS" });
+    expect([...host.settings.keys()]).toEqual(["quality", "maxMinutes", "maxStreams", "channels", "moderatorRoles", "updateYtDlp"]);
   });
 
   it("only works from a voice channel", async () => {
@@ -100,6 +117,7 @@ describe("the server half", () => {
     expect(await host.action("state", USER, CHANNEL)).toEqual({
       player: { channelId: CHANNEL, rev: expect.any(Number), now: null, queue: [], locked: false, error: null },
       canModerate: false,
+      allowed: true,
     });
     await expect(host.action("add", USER, undefined, { query: "x" })).rejects.toThrow("error.joinVoice");
   });
@@ -127,6 +145,10 @@ describe("the server half", () => {
     expect(playing.now!.thumbnail).toMatch(/^\/plugins\/jollyvideo\/thumb\/[0-9a-f]{32}\/dQw4w9WgXcQ\.jpg$/);
     expect(host.streams).toHaveLength(1);
     expect(host.streams[0]!.options).toMatchObject({ channelId: CHANNEL, title: "Test video", bannerUrl: playing.now!.thumbnail });
+    // a public channel's mark goes to everyone
+    await waitFor(() => (lastMark(CHANNEL)?.status?.state === "playing" ? true : undefined));
+    expect(lastMark(CHANNEL)).toEqual({ to: null, status: { channelId: CHANNEL, title: "Test video", state: "playing" } });
+    expect(await host.action("playing", USER, undefined)).toEqual([{ channelId: CHANNEL, title: "Test video", state: "playing" }]);
   });
 
   it("serves the playing video's captions to whoever is in the channel", async () => {
@@ -193,10 +215,49 @@ describe("the server half", () => {
     (host.events.get("voice:runtime_closed") as (payload: { channelId: number }) => void)({ channelId: CHANNEL });
     expect(host.streams[0]!.removed).toBe(true);
     expect(((await host.action("state", USER, CHANNEL)) as TViewer).player).toMatchObject({ channelId: CHANNEL, now: null, queue: [], locked: false, error: null });
+    await waitFor(() => (lastMark(CHANNEL)?.status === null ? true : undefined));
+    expect(await host.action("playing", USER, undefined)).toEqual([]);
   });
 
   it("answers /watch in the chat", async () => {
     expect(await host.command("watch", USER, CHANNEL, { query: "never gonna" })).toBe("Added");
     expect(await host.command("watch-stop", USER, CHANNEL)).toBe("Stopped");
+  });
+
+  it("shows what a private channel plays only to those who can see it", async () => {
+    await host.action("add", INSIDER, PRIVATE_CHANNEL, { query: "https://youtu.be/dQw4w9WgXcQ" });
+    await waitFor(() => (lastMark(PRIVATE_CHANNEL)?.status ? true : undefined));
+    expect(lastMark(PRIVATE_CHANNEL)!.to).toEqual([INSIDER]);
+    expect(host.broadcasts.some((push) => push.to === null && (push.data as TChannelPush).channelId === PRIVATE_CHANNEL)).toBe(false);
+    expect(await host.action("playing", USER, undefined)).toEqual([]);
+    expect(await host.action("playing", INSIDER, undefined)).toEqual([expect.objectContaining({ channelId: PRIVATE_CHANNEL, title: "Test video" })]);
+    await host.command("watch-stop", INSIDER, PRIVATE_CHANNEL);
+    await waitFor(() => (lastMark(PRIVATE_CHANNEL)?.status === null ? true : undefined));
+    expect(lastMark(PRIVATE_CHANNEL)!.to).toEqual([INSIDER]);
+  });
+
+  it("adds videos only in the voice channels the admin picked", async () => {
+    const OTHER_CHANNEL = 6;
+    host.settings.set("channels", [CHANNEL]);
+    try {
+      expect(await host.action("state", USER, OTHER_CHANNEL)).toMatchObject({ allowed: false });
+      expect(await host.action("state", USER, CHANNEL)).toMatchObject({ allowed: true });
+      await expect(host.action("add", USER, OTHER_CHANNEL, { query: "x" })).rejects.toThrow("error.channelOff");
+      await expect(host.command("watch", USER, OTHER_CHANNEL, { query: "x" })).rejects.toThrow("can't be added");
+    } finally {
+      host.settings.set("channels", []);
+    }
+  });
+
+  it("counts the roles the admin picked as moderators", async () => {
+    await expect(host.action("control", ROLE_USER, CHANNEL, { op: "lock", locked: true })).rejects.toThrow("error.lockModerators");
+    host.settings.set("moderatorRoles", [ROLE]);
+    try {
+      expect(await host.action("control", ROLE_USER, CHANNEL, { op: "lock", locked: true })).toMatchObject({ player: { locked: true }, canModerate: true });
+      expect(await host.command("watch-lock", ROLE_USER, CHANNEL)).toBe("Unlocked");
+      await expect(host.command("watch-lock", USER, CHANNEL)).rejects.toThrow("Only moderators");
+    } finally {
+      host.settings.set("moderatorRoles", []);
+    }
   });
 });

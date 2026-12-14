@@ -1,9 +1,9 @@
 /** The button beside the camera and screen share buttons, and the panel it opens. */
 import { Popcorn } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cls } from "./classes";
 import { Panel } from "./panel";
-import { start } from "./store";
+import { getView, start, subscribe } from "./store";
 import { t } from "./text";
 
 export const VoiceButton = () => {
@@ -12,6 +12,10 @@ export const VoiceButton = () => {
   const close = useCallback(() => setOpen(false), []);
 
   useEffect(start, []);
+
+  // in a channel the admin left out, the button shows only while something still plays there
+  const view = useSyncExternalStore(subscribe, getView);
+  if (!view.allowed && !view.player?.now && !view.player?.queue.length) return null;
 
   return (
     <>

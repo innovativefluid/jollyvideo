@@ -4,6 +4,7 @@
  */
 import type {} from "@sharkord/plugin-sdk/client";
 import { PLUGIN_ID, type TControl, type TJollyvideo, type TPlayer, type TViewer } from "../contract";
+import { onPush } from "./pushes";
 import type { TMessage } from "../i18n";
 import { errorMessage } from "./text";
 
@@ -13,6 +14,8 @@ type TView = {
   channelId: number | undefined;
   player: TPlayer | null;
   canModerate: boolean;
+  /** videos can be added in this channel */
+  allowed: boolean;
   /** `performance.now()` when `player` arrived, for counting the position up */
   receivedAt: number;
   /** an action is on its way */
@@ -23,7 +26,8 @@ type TView = {
 
 const FAILURE_SHOWN_MS = 6_000;
 
-let view: TView = { channelId: undefined, player: null, canModerate: false, receivedAt: 0, busy: false, failure: null };
+const EMPTY: TView = { channelId: undefined, player: null, canModerate: false, allowed: true, receivedAt: 0, busy: false, failure: null };
+let view: TView = EMPTY;
 const listeners = new Set<() => void>();
 let started = false;
 let failureTimer: ReturnType<typeof setTimeout> | undefined;
@@ -46,7 +50,8 @@ const takePlayer = (player: TPlayer) => {
 
 const takeViewer = (viewer: TViewer | null) => {
   if (!viewer || viewer.player.channelId !== view.channelId) return;
-  set(current(viewer.player) ? { player: viewer.player, canModerate: viewer.canModerate, receivedAt: performance.now() } : { canModerate: viewer.canModerate });
+  const rights = { canModerate: viewer.canModerate, allowed: viewer.allowed };
+  set(current(viewer.player) ? { player: viewer.player, ...rights, receivedAt: performance.now() } : rights);
 };
 
 const call = <K extends keyof TActions>(name: K, payload?: TActions[K]["payload"]): Promise<TActions[K]["response"]> =>
@@ -69,7 +74,7 @@ export const refresh = async (): Promise<void> => {
 const follow = () => {
   const channelId = host().getState().currentVoiceChannelId;
   if (channelId === view.channelId) return;
-  set({ channelId, player: null, canModerate: false, failure: null });
+  set({ channelId, player: null, canModerate: false, allowed: true, failure: null });
   if (channelId !== undefined) void refresh();
 };
 
@@ -77,7 +82,9 @@ const follow = () => {
 export const start = (): void => {
   if (started) return;
   started = true;
-  host().actions.onPush(PLUGIN_ID, (data) => takePlayer(data as TPlayer));
+  onPush((data) => {
+    if (!("kind" in data)) takePlayer(data);
+  });
   host().subscribe(follow);
   follow();
 };
@@ -122,5 +129,5 @@ export const reset = (): void => {
   pending = 0;
   clearTimeout(failureTimer);
   listeners.clear();
-  view = { channelId: undefined, player: null, canModerate: false, receivedAt: 0, busy: false, failure: null };
+  view = EMPTY;
 };

@@ -43,7 +43,7 @@ export type TIChannelRolePermission = InferInsertModel<typeof channelRolePermiss
 export type TIChannelUserPermission = InferInsertModel<typeof channelUserPermissions>;
 export type TIChannelReadState = InferInsertModel<typeof channelReadStates>;
 export type TIDirectMessage = InferInsertModel<typeof directMessages>;
-export type TStorageSettings = Pick<TSettings, 'storageUploadEnabled' | 'storageFileSharingInDirectMessages' | 'storageQuota' | 'storageUploadMaxFileSize' | 'storageMaxAvatarSize' | 'storageMaxBannerSize' | 'storageMaxFilesPerMessage' | 'storageSpaceQuotaByUser' | 'storageOverflowAction' | 'storageSignedUrlsEnabled' | 'storageSignedUrlsTtlSeconds' | 'storageImageOptimizationEnabled' | 'storageImageOptimizationQuality'>;
+export type TStorageSettings = Pick<TSettings, 'storageUploadEnabled' | 'storageFileSharingInDirectMessages' | 'storageQuota' | 'storageUploadMaxFileSize' | 'storageMaxAvatarSize' | 'storageMaxBannerSize' | 'storageMaxFilesPerMessage' | 'storageSpaceQuotaByUser' | 'storageOverflowAction' | 'storageSignedUrlsEnabled' | 'storageSignedUrlsTtlSeconds' | 'storageSignedUrlsIncludeAssets' | 'storageImageOptimizationEnabled' | 'storageImageOptimizationQuality' | 'storageMediaProxyEnabled' | 'storageMediaProxyMaxSize' | 'storageMediaProxyTimeoutSeconds' | 'storageMediaProxyCacheSeconds' | 'storageMediaProxyMaxRedirects'>;
 type TPublicUser = Pick<TJoinedUser, 'id' | 'name' | 'profileColor' | 'bio' | 'avatar' | 'avatarId' | 'banner' | 'bannerId' | 'banned' | 'createdAt'> & {
     status?: UserStatus;
     _identity?: string;

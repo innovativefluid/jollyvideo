@@ -1,6 +1,6 @@
 /** Jollyvideo's server half: actions for the panel, a few chat commands, the players. */
 import type { PluginContext, TInvokerContext } from "@sharkord/plugin-sdk";
-import type { Permission } from "@sharkord/shared";
+import type { ChannelPermission, Permission } from "@sharkord/shared";
 import { mkdir, rm, statfs } from "fs/promises";
 import path from "path";
 import { MAX_QUERY_LENGTH, type TControl, type TJollyvideo, type TPlayer, type TViewer } from "../contract";
@@ -8,6 +8,7 @@ import { startEncoder } from "./encoder";
 import { encodeForPanel, errorText, UserError, userMessage } from "./errors";
 import { createOutput } from "./output";
 import { ChannelPlayer, currentRevision, type TDisk } from "./player";
+import { NowPlaying, statusOf } from "./now-playing";
 import { closeWhenEmpty, fitted, Players } from "./players";
 import { readSettings, SETTINGS } from "./settings";
 import { Thumbnails } from "./thumbnails";
@@ -18,6 +19,8 @@ const IN_VOICE = "JOIN_VOICE_CHANNELS" as Permission;
 /** moderators lock the player, and still control it while it is locked */
 const MODERATOR = "MOVE_MEMBERS" as Permission;
 const ADMIN = "MANAGE_PLUGINS" as Permission;
+const USE_PLUGINS = "USE_PLUGINS" as Permission;
+const VIEW_CHANNEL = "VIEW_CHANNEL" as ChannelPermission;
 
 const DAY_MS = 86_400_000;
 /** a channel left empty this long stops playing, so it gives its slot back */
@@ -105,6 +108,23 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
     () => ({ path: toolbox.ytDlp() ?? "yt-dlp", ffmpeg: toolbox.ffmpeg(), cookies: toolbox.cookies(), scratch, jsRuntime }),
     log,
   );
+  const canView = (userId: number, channelId: number) => ctx.permissions.userCanInChannel(userId, channelId, VIEW_CHANNEL);
+  const nowPlaying = new NowPlaying({
+    isPrivate: async (channelId) => {
+      const channel = await ctx.channels.get(channelId);
+      return channel ? channel.private : null;
+    },
+    viewers: async (channelId) => {
+      const users = await ctx.users.list();
+      const visible = await Promise.all(users.map(async (user) => ((await canView(user.id, channelId)) ? user.id : null)));
+      return visible.filter((id: number | null): id is number => id !== null);
+    },
+    canView,
+    toAll: (push) => ctx.push.toAll(push),
+    toUsers: (userIds, push) => ctx.push.toUsers(userIds, push),
+    onError: (error) => log.error("[now playing]", errorText(error)),
+  });
+
   const thumbnails = new Thumbnails(`/plugins/${ctx.pluginId}`, log);
   ctx.http.get("/thumb/*", thumbnails.handle);
 
@@ -140,14 +160,17 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
         now: Date.now,
       }),
     (player) => {
+      const snapshot = player.snapshot();
       try {
-        ctx.push.toVoiceChannel(player.channelId, fitted(player.snapshot()));
+        ctx.push.toVoiceChannel(player.channelId, fitted(snapshot));
       } catch (error) {
         log.error("[push]", errorText(error));
       }
+      nowPlaying.update(player.channelId, statusOf(snapshot));
     },
   );
   const closePlayer = (channelId: number) => {
+    nowPlaying.update(channelId, null);
     players.close(channelId).catch((error) => log.error("[players]", errorText(error)));
   };
 
@@ -167,7 +190,20 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
   ctx.events.on("user:joined_voice", ({ channelId }) => empty.joined(channelId));
   ctx.events.on("voice:runtime_closed", ({ channelId }) => closePlayer(channelId));
 
-  const canModerate = (userId: number) => ctx.permissions.userCan(userId, MODERATOR);
+  /** members who can move members, and the roles the admin picked */
+  const canModerate = async (userId: number): Promise<boolean> => {
+    if (await ctx.permissions.userCan(userId, MODERATOR)) return true;
+    const roles = settings().moderatorRoles;
+    if (!roles.length) return false;
+    const user = await ctx.users.get(userId);
+    return !!user?.roleIds.some((roleId) => roles.includes(roleId));
+  };
+
+  /** videos can be added here: every voice channel, unless the admin picked some */
+  const allowed = (channelId: number) => {
+    const channels = settings().channels;
+    return !channels.length || channels.includes(channelId);
+  };
 
   /** the caller's voice channel, if they are really in it: Sharkord keeps it set after a moderator disconnects them */
   const voiceChannel = (invoker: TInvokerContext): number => {
@@ -190,9 +226,10 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
     return player;
   };
 
-  const viewer = async (invoker: TInvokerContext, player: ChannelPlayer): Promise<TViewer> => ({
-    player: player.snapshot(),
+  const viewer = async (invoker: TInvokerContext, player: TPlayer): Promise<TViewer> => ({
+    player,
     canModerate: await canModerate(invoker.userId),
+    allowed: allowed(player.channelId),
   });
 
   /**
@@ -250,6 +287,8 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
 
   const add = async (invoker: TInvokerContext, query: unknown): Promise<ChannelPlayer> => {
     if (typeof query !== "string" || query.length > MAX_QUERY_LENGTH * 2) throw new UserError("query.empty");
+    // what plays already can still be controlled, so a channel taken off the list can be stopped
+    if (!allowed(voiceChannel(invoker))) throw new UserError("error.channelOff");
     const player = await controllable(invoker);
     player.add(query, invoker.userId);
     return player;
@@ -265,21 +304,26 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
       } catch {
         return null;
       }
-      const player = players.get(channelId);
-      return player ? viewer(invoker, player) : { player: idle(channelId), canModerate: await canModerate(invoker.userId) };
+      return viewer(invoker, players.get(channelId)?.snapshot() ?? idle(channelId));
     }),
   });
 
   ctx.actions.register({
     name: "add",
     requires: IN_VOICE,
-    executes: guarded("add", async (invoker, payload) => viewer(invoker, await add(invoker, payload?.query))),
+    executes: guarded("add", async (invoker, payload) => viewer(invoker, (await add(invoker, payload?.query)).snapshot())),
   });
 
   ctx.actions.register({
     name: "control",
     requires: IN_VOICE,
-    executes: guarded("control", async (invoker, payload) => viewer(invoker, await control(invoker, parseControl(payload)))),
+    executes: guarded("control", async (invoker, payload) => viewer(invoker, (await control(invoker, parseControl(payload))).snapshot())),
+  });
+
+  ctx.actions.register({
+    name: "playing",
+    requires: USE_PLUGINS,
+    executes: guarded("playing", async (invoker) => nowPlaying.visibleTo(invoker.userId)),
   });
 
   // anyone in the channel reads captions, locked or not: they only change that viewer's panel
@@ -331,7 +375,8 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
   ctx.commands.register({
     name: "watch-lock",
     description: "Lock or unlock the player: while locked, only moderators control it",
-    requires: MODERATOR,
+    // moderators include the roles picked in the settings, so the check is in `control`
+    requires: IN_VOICE,
     executes: guarded("watch-lock", async (invoker) => {
       const locked = !players.open(voiceChannel(invoker)).isLocked;
       await control(invoker, { op: "lock", locked });
@@ -356,12 +401,15 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
     }, "command"),
   });
 
-  ctx.ui.enable({ voice_controls: IN_VOICE });
+  ctx.ui.enable({ voice_controls: IN_VOICE, channel_list_item: USE_PLUGINS });
 
   unload = async () => {
     unload = null;
     clearInterval(updater);
     empty.stop();
+    // the marks in everyone's channel list go with the players
+    nowPlaying.clear();
+    await Promise.race([nowPlaying.settled(), Bun.sleep(2_000)]);
     // ffmpeg has to let go of the downloads before the next load clears them
     await Promise.race([players.closeAll(), Bun.sleep(5_000)]);
   };

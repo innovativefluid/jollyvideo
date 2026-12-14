@@ -37,14 +37,14 @@ it("loads and unloads its server half", async () => {
   const plugin = await import(path.join(dir, manifest.id, "server/index.js"));
   const host = fakeHost({ dataPath: path.join(dir, "data") });
   await plugin.onLoad(host.ctx);
-  expect([...host.actions.keys()]).toEqual(["state", "add", "control", "captions"]);
+  expect([...host.actions.keys()]).toEqual(["state", "add", "control", "playing", "captions"]);
   expect(await host.action("state", 1, 2)).toMatchObject({ player: { channelId: 2 } });
   await plugin.onUnload();
   delete process.env.JOLLYVIDEO_YT_DLP;
   delete process.env.JOLLYVIDEO_FFMPEG;
 });
 
-it("hands Sharkord one voice controls button, on Sharkord's React", async () => {
+it("hands Sharkord its button and channel mark, on Sharkord's React", async () => {
   const globals = globalThis as Record<string, unknown>;
   // what Sharkord puts on window before it loads a plugin
   globals.window = {
@@ -54,7 +54,7 @@ it("hands Sharkord one voice controls button, on Sharkord's React", async () => 
     __SHARKORD_REACT_DOM_CLIENT__: ReactDOMClient,
   };
   const client = await import(path.join(dir, manifest.id, "client/index.js"));
-  expect(Object.keys(client.components)).toEqual(["voice_controls"]);
+  expect(Object.keys(client.components)).toEqual(["voice_controls", "channel_list_item"]);
   expect(client.components.voice_controls).toHaveLength(1);
   // no React of its own inside
   expect(readFileSync(path.join(dir, manifest.id, "client/index.js"), "utf-8")).not.toContain("react.production");

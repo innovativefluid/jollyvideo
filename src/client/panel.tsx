@@ -51,7 +51,8 @@ const IconButton = (props: { label: string; onClick(): void; disabled?: boolean;
   </button>
 );
 
-const AddRow = (props: { canControl: boolean; canModerate: boolean; locked: boolean; busy: boolean }) => {
+const AddRow = (props: { canControl: boolean; canModerate: boolean; allowed: boolean; locked: boolean; busy: boolean }) => {
+  const canAdd = props.canControl && props.allowed;
   const [text, setText] = useState("");
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -65,14 +66,14 @@ const AddRow = (props: { canControl: boolean; canModerate: boolean; locked: bool
         className={cls.input}
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder={t("ui.placeholder")}
+        placeholder={props.allowed ? t("ui.placeholder") : t("error.channelOff")}
         aria-label={t("ui.placeholder")}
         maxLength={MAX_QUERY_LENGTH}
         spellCheck={false}
         autoFocus
-        disabled={!props.canControl}
+        disabled={!canAdd}
       />
-      <button type="submit" className={cls.iconButton} title={t("ui.add")} aria-label={t("ui.add")} disabled={!props.canControl || props.busy || !text.trim()}>
+      <button type="submit" className={cls.iconButton} title={t("ui.add")} aria-label={t("ui.add")} disabled={!canAdd || props.busy || !text.trim()}>
         <Plus />
       </button>
       {props.canModerate ? (
@@ -287,7 +288,7 @@ export const Panel = ({ anchor, onClose }: { anchor: RefObject<HTMLElement | nul
       className={cls.panel}
       style={{ left: where.left, width: where.width, top: where.top, bottom: where.bottom, maxHeight: where.maxHeight }}
     >
-      <AddRow canControl={canControl} canModerate={view.canModerate} locked={locked} busy={view.busy} />
+      <AddRow canControl={canControl} canModerate={view.canModerate} allowed={view.allowed} locked={locked} busy={view.busy} />
       {now && <NowPlaying now={now} position={position} canControl={canControl} captions={captions} />}
       {player && player.queue.length > 0 && <Queue queue={player.queue} canControl={canControl} send={send} />}
       {error && (

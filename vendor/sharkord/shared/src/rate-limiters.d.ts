@@ -10,7 +10,8 @@ export declare enum RateLimiter {
     JOIN_VOICE_CHANNEL = "joinVoiceChannel",
     VOICE_REACTION = "voiceReaction",
     VOICE_STATE = "voiceState",
-    VOICE_STREAM = "voiceStream"
+    VOICE_STREAM = "voiceStream",
+    MEDIA_PROXY = "mediaProxy"
 }
 export declare const RATE_LIMIT_MIN_GLOBAL_REQUESTS = 20;
 export declare const RATE_LIMIT_MAX_REQUESTS = 100000;
@@ -68,6 +69,10 @@ export declare const zRateLimiters: z.ZodObject<{
             windowMs: z.ZodNumber;
         }, z.core.$strip>;
         voiceStream: z.ZodObject<{
+            maxRequests: z.ZodNumber;
+            windowMs: z.ZodNumber;
+        }, z.core.$strip>;
+        mediaProxy: z.ZodObject<{
             maxRequests: z.ZodNumber;
             windowMs: z.ZodNumber;
         }, z.core.$strip>;

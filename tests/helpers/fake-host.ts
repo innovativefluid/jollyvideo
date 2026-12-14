@@ -15,12 +15,20 @@ type TFakeStream = {
   removed: boolean;
 };
 
-export const fakeHost = (options: { router?: Router; moderators?: number[]; dataPath?: string } = {}) => {
+/**
+ * Channels from 100 up are private, seen by `viewers` only. Users 1 to 9 exist,
+ * with the roles in `roles`.
+ */
+export const fakeHost = (options: { router?: Router; moderators?: number[]; dataPath?: string; roles?: Record<number, number[]>; viewers?: number[] } = {}) => {
   const actions = new Map<string, { requires?: string; executes: THandler }>();
   const commands = new Map<string, { requires?: string; ephemeral?: boolean; executes: THandler }>();
   const routes = new Map<string, THandler>();
   const events = new Map<string, THandler>();
   const pushes: { channelId: number; data: unknown }[] = [];
+  /** pushes to everyone (`to` null) or to some users */
+  const broadcasts: { to: number[] | null; data: unknown }[] = [];
+  const viewers = new Set(options.viewers ?? []);
+  const user = (id: number) => ({ id, name: `user ${id}`, roleIds: options.roles?.[id] ?? [] });
   const streams: TFakeStream[] = [];
   const logs: string[] = [];
   const settings = new Map<string, unknown>();
@@ -56,12 +64,21 @@ export const fakeHost = (options: { router?: Router; moderators?: number[]; data
         return () => events.delete(event);
       },
     },
-    push: { toVoiceChannel: (channelId: number, data: unknown) => pushes.push({ channelId, data }) },
+    push: {
+      toVoiceChannel: (channelId: number, data: unknown) => pushes.push({ channelId, data }),
+      toAll: (data: unknown) => broadcasts.push({ to: null, data }),
+      toUsers: (to: number[], data: unknown) => broadcasts.push({ to, data }),
+    },
+    users: {
+      list: async () => Array.from({ length: 9 }, (_, index) => user(index + 1)),
+      get: async (id: number) => (id >= 1 && id <= 9 ? user(id) : undefined),
+    },
     permissions: {
       userCan: async (userId: number, permission: string) => {
         if (permissionError) throw permissionError;
         return permission === "MOVE_MEMBERS" && moderators.has(userId);
       },
+      userCanInChannel: async (userId: number, channelId: number, permission: string) => permission === "VIEW_CHANNEL" && (channelId < 100 || viewers.has(userId)),
     },
     channels: { get: async (channelId: number) => ({ id: channelId, private: channelId >= 100 }) },
     voice: {
@@ -104,6 +121,7 @@ export const fakeHost = (options: { router?: Router; moderators?: number[]; data
     routes,
     events,
     pushes,
+    broadcasts,
     streams,
     logs,
     settings,

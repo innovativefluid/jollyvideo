@@ -11,6 +11,7 @@ export declare enum PluginSlot {
     MESSAGE_FOOTER = "message_footer",
     MEMBER_LIST_ITEM = "member_list_item",
     USER_POPOVER = "user_popover",
+    CHANNEL_LIST_ITEM = "channel_list_item",
     CHANNEL_HEADER = "channel_header",
     TOPBAR_RIGHT = "topbar_right",
     FULL_SCREEN = "full_screen",
@@ -52,6 +53,10 @@ export type TPluginSlotProps = {
     /** the user whose card is open */
     [PluginSlot.USER_POPOVER]: {
         userId: number;
+    };
+    /** beside each text or voice channel name in the left sidebar */
+    [PluginSlot.CHANNEL_LIST_ITEM]: {
+        channelId: number;
     };
     /** the channel being read */
     [PluginSlot.CHANNEL_HEADER]: {
@@ -166,8 +171,41 @@ export type TPluginTabs = TPluginTab[];
 export type TPluginTabsMap = {
     [pluginId: string]: TPluginTab[];
 };
+/**
+ * One full screen page, opened from its own button in the left sidebar. A
+ * plugin can have several, each with its own label.
+ */
+export type TPluginPage = {
+    /** unique within the plugin */
+    id: string;
+    /** shown on the sidebar button, so write it in the language you ship */
+    label: string;
+    component: TPluginReactComponent;
+    /**
+     * The sidebar button's icon, the plugin logo without one. An http(s) or
+     * `data:image/...` url, or a component drawing an svg, which can follow the
+     * theme with `currentColor`. It renders at 16 by 16.
+     */
+    icon?: string | TPluginReactComponent;
+};
+/**
+ * What a plugin annotates its `pages` export with. Pages render for users
+ * holding `USE_PLUGINS`, and all of a plugin's pages share the requirement of
+ * its `FULL_SCREEN` slot from `ctx.ui.enable()`.
+ *
+ * ```tsx
+ * export const pages: TPluginPages = [
+ *   { id: 'supporters', label: 'Supporters', component: Supporters }
+ * ];
+ * ```
+ */
+export type TPluginPages = TPluginPage[];
+export type TPluginPagesMap = {
+    [pluginId: string]: TPluginPage[];
+};
 /** built-in tab ids: a custom tab claiming one of these is dropped */
 export declare const RESERVED_PLUGIN_TAB_IDS: string[];
 export declare const parsePluginTabs: (value: unknown) => TPluginTab[];
+export declare const parsePluginPages: (value: unknown) => TPluginPage[];
 export declare const parseMessageComponentsExport: (value: unknown) => TPluginMessageComponentsMap;
 export {};

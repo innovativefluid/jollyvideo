@@ -72,7 +72,15 @@ export type TViewer = {
   player: TPlayer;
   /** may lock the player, and control it while it is locked */
   canModerate: boolean;
+  /** videos can be added in this voice channel (the admin may limit the channels) */
+  allowed: boolean;
 };
+
+/** what a voice channel plays, for the mark beside its name in the channel list */
+export type TChannelStatus = { channelId: number; title: string; state: TNowPlaying["state"] };
+
+/** sent to those who can see the channel when what it plays changes; status null = nothing */
+export type TChannelPush = { kind: "channel"; channelId: number; status: TChannelStatus | null };
 
 export type TControl =
   | { op: "pause" | "resume" | "skip" | "stop" | "clear" }
@@ -87,6 +95,8 @@ export type TJollyvideo = {
     state: { payload: void; response: TViewer | null };
     add: { payload: { query: string }; response: TViewer };
     control: { payload: TControl; response: TViewer };
+    /** what the voice channels the caller can see are playing */
+    playing: { payload: void; response: TChannelStatus[] };
     /** the playing video's captions in one language, a window of CAPTION_WINDOW seconds from `from` */
     captions: { payload: { id: string; track: string; from: number }; response: TCaptions };
   };
@@ -97,7 +107,8 @@ export type TJollyvideo = {
     "watch-lock": { args: void; response: string };
     "watch-update": { args: void; response: string };
   };
-  push: TPlayer;
+  /** a player has no `kind` */
+  push: TPlayer | TChannelPush;
 };
 
 export const PLUGIN_ID = "jollyvideo";

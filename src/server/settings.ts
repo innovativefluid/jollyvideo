@@ -46,6 +46,24 @@ export const SETTINGS = [
     defaultValue: 2,
   },
   {
+    key: "channels",
+    name: "Voice channels",
+    description: "Where videos can be added. None picked means every voice channel.",
+    type: "channel",
+    multiple: true,
+    defaultValue: [],
+    noneLabel: "Every voice channel",
+  },
+  {
+    key: "moderatorRoles",
+    name: "Moderator roles",
+    description: "Can lock the player and control it while it is locked. Members who can move members always can.",
+    type: "role",
+    multiple: true,
+    defaultValue: [],
+    noneLabel: "Only members who can move members",
+  },
+  {
     key: "updateYtDlp",
     name: "Update yt-dlp weekly",
     description: "YouTube changes often; an old yt-dlp stops working.",
@@ -60,6 +78,10 @@ export type TSettings = {
   maxSeconds: number;
   maxStreams: number;
   updateYtDlp: boolean;
+  /** voice channels videos can be added in; empty = all */
+  channels: number[];
+  /** roles that moderate the player, besides members who can move members */
+  moderatorRoles: number[];
 };
 
 type TReader = { get(key: string): unknown };
@@ -70,6 +92,10 @@ const wholeNumber = (value: unknown, fallback: number, min: number, max: number)
   return Math.min(max, Math.max(min, Math.floor(n)));
 };
 
+/** a picker's list of ids: positive whole numbers, each once */
+const ids = (value: unknown): number[] =>
+  Array.isArray(value) ? [...new Set(value.filter((id): id is number => Number.isSafeInteger(id) && id > 0))].slice(0, 500) : [];
+
 export const readSettings = (reader: TReader | undefined): TSettings => {
   const quality = QUALITIES[String(reader?.get("quality") ?? DEFAULT_QUALITY)] ?? QUALITIES[DEFAULT_QUALITY]!;
   const updateYtDlp = reader?.get("updateYtDlp");
@@ -78,5 +104,7 @@ export const readSettings = (reader: TReader | undefined): TSettings => {
     maxSeconds: wholeNumber(reader?.get("maxMinutes"), 240, 0, 24 * 60) * 60,
     maxStreams: wholeNumber(reader?.get("maxStreams"), 2, 1, 20),
     updateYtDlp: typeof updateYtDlp === "boolean" ? updateYtDlp : true,
+    channels: ids(reader?.get("channels")),
+    moderatorRoles: ids(reader?.get("moderatorRoles")),
   };
 };

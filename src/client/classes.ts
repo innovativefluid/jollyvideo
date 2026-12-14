@@ -74,4 +74,9 @@ export const cls = {
   captions: "rounded-md bg-muted/50 px-2 py-1.5 text-sm text-center break-words",
   captionsFailed: "rounded-md bg-muted/50 px-2 py-1.5 text-xs text-center text-muted-foreground",
   captionLine: "block",
+  /** beside a voice channel's name in the channel list, while it plays */
+  channelMark: "flex shrink-0 items-center text-green-400",
+  /** the same while it loads or is paused */
+  channelMarkIdle: "flex shrink-0 items-center text-muted-foreground",
+  channelMarkIcon: "h-3.5 w-3.5",
 } as const;

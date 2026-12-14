@@ -86,9 +86,16 @@ describe("encoder arguments", () => {
 
 describe("settings", () => {
   it("falls back to defaults and keeps numbers in range", () => {
-    expect(readSettings(undefined)).toEqual({ quality: QUALITIES["720p60"]!, maxSeconds: 240 * 60, maxStreams: 2, updateYtDlp: true });
-    const values: Record<string, unknown> = { quality: "4k", maxMinutes: -5, maxStreams: "99", updateYtDlp: false };
-    expect(readSettings({ get: (key) => values[key] })).toEqual({ quality: QUALITIES["720p60"]!, maxSeconds: 0, maxStreams: 20, updateYtDlp: false });
+    expect(readSettings(undefined)).toEqual({ quality: QUALITIES["720p60"]!, maxSeconds: 240 * 60, maxStreams: 2, updateYtDlp: true, channels: [], moderatorRoles: [] });
+    const values: Record<string, unknown> = { quality: "4k", maxMinutes: -5, maxStreams: "99", updateYtDlp: false, channels: 3, moderatorRoles: "1" };
+    expect(readSettings({ get: (key) => values[key] })).toEqual({ quality: QUALITIES["720p60"]!, maxSeconds: 0, maxStreams: 20, updateYtDlp: false, channels: [], moderatorRoles: [] });
+  });
+
+  it("reads the channel and role pickers as lists of ids", () => {
+    const values: Record<string, unknown> = { channels: [4, 4, 7, 0, -1, 2.5, "9", null], moderatorRoles: [12] };
+    const read = readSettings({ get: (key) => values[key] });
+    expect(read.channels).toEqual([4, 7]);
+    expect(read.moderatorRoles).toEqual([12]);
   });
 });
 

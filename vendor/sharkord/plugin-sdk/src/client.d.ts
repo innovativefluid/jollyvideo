@@ -1,4 +1,4 @@
-import type { TContractActions, TContractCommands, TContractPush, TContractUserData, TPluginActions, TPluginComponentsMapBySlotId, TPluginContract, TPluginHotkeyAction, TPluginHotkeyBinding, TPluginHotkeyPhase, TPluginMessageComponentProps, TPluginMessageComponentsMap, TPluginNotification, TPluginStore, TPluginStoreState, TPluginTabs, TPluginUserData } from '@sharkord/shared';
+import type { TContractActions, TContractCommands, TContractPush, TContractUserData, TPluginActions, TPluginComponentsMapBySlotId, TPluginContract, TPluginHotkeyAction, TPluginHotkeyBinding, TPluginHotkeyPhase, TPluginMessageComponentProps, TPluginMessageComponentsMap, TPluginNotification, TPluginPages, TPluginStore, TPluginStoreState, TPluginTabs, TPluginUserData } from '@sharkord/shared';
 declare global {
     interface Window {
         /** the host store, exposed before any plugin bundle is imported */
@@ -122,4 +122,4 @@ declare const useNotificationClick: (handler: (data: unknown) => void) => void;
  */
 declare const useStoreSelector: <T>(selector: (state: TPluginStoreState) => T) => T;
 export { actions, createCallAction, useCanUseAction, useCanUseCommand, useHotkey, useHotkeyBinding, useNotificationClick, useNotify, usePlaybackDeviceId, usePush, useStoreSelector, useUserData };
-export type { TPluginComponentsMapBySlotId, TPluginHotkeyAction, TPluginHotkeyBinding, TPluginHotkeyPhase, TPluginMessageComponentProps, TPluginMessageComponentsMap, TPluginNotification, TPluginStoreState, TPluginTabs };
+export type { TPluginComponentsMapBySlotId, TPluginHotkeyAction, TPluginHotkeyBinding, TPluginHotkeyPhase, TPluginMessageComponentProps, TPluginMessageComponentsMap, TPluginNotification, TPluginPages, TPluginStoreState, TPluginTabs };
