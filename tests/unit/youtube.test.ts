@@ -108,7 +108,8 @@ const video = (id: string, height: number, vcodec: string, fps = 30, extra: obje
   height,
   fps,
   tbr: height,
-  ext: "mp4",
+  // as on YouTube: VP9 in WebM, H.264 and AV1 in MP4
+  ext: /^vp/.test(vcodec) ? "webm" : "mp4",
   protocol: "https",
   ...extra,
 });
@@ -133,17 +134,19 @@ describe("pickFormat", () => {
     { format_id: "sb0", vcodec: "none", acodec: "none", protocol: "mhtml" },
   ];
 
-  it("goes as tall as allowed at the allowed frame rate, preferring H.264, SDR and the original full-range Opus track", () => {
+  it("goes as tall as allowed at the allowed frame rate, preferring VP9 (WebM, readable while it downloads), SDR and the original full-range Opus track", () => {
     expect(pickFormat(formats, q720p60)).toEqual({
       parts: {
-        video: { formatId: "298", format: "298/bv[height<=720]", codec: expect.stringMatching(/^avc1/), copy: false, ext: "mp4", size: null },
+        video: { formatId: "302", format: "302/bv[height<=720]", codec: "vp9", copy: false, ext: "webm", size: null },
         audio: { formatId: "251", format: "251/ba[acodec=opus][audio_channels<=?2]", codec: "opus", copy: true, ext: "webm", size: 1000 },
       },
       format: "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b",
       fps: 60,
     });
-    expect(ids(pickFormat(formats, q720p30))).toBe("136+251");
+    expect(ids(pickFormat(formats, q720p30))).toBe("247+251");
+    // H.264 where there is no VP9, then AV1
     expect(ids(pickFormat(formats, q480))).toBe("135+251");
+    expect(ids(pickFormat([video("398", 720, "av01.0.05M.08"), video("136", 720, "avc1.4d401f"), audio("251", "opus", 130)], q720p30))).toBe("136+251");
   });
 
   it("prefers stereo sound, and passes only stereo Opus through", () => {

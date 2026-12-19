@@ -129,3 +129,36 @@ test('watches a video together in a voice channel', async ({ page }) => {
   await panel.getByRole('button', { name: 'Stop' }).click();
   await expect.poll(async () => (await streamVideo(page)).width, { timeout: 30_000 }).toBe(0);
 });
+
+// the picture used to stop where the download was when ffmpeg opened the MP4 (about 20 s in), while the sound went on
+test('keeps the picture coming past where the download was when it started', async ({ page }) => {
+  test.setTimeout(120_000);
+  await loginAs(page, 'testowner', 'password123');
+  await page.getByTestId(TestId.CHANNEL_ITEM).filter({ hasText: 'Voice' }).first().click({ force: true });
+  const button = page.getByRole('button', { name: 'Watch together' });
+  await expect(button).toBeVisible({ timeout: 30_000 });
+  await button.click();
+  const panel = page.getByRole('dialog', { name: 'Watch together' });
+  await panel.getByRole('textbox', { name: 'YouTube link or search' }).fill('sunset');
+  await panel.getByRole('button', { name: 'Add' }).click();
+  await expectFrames(page);
+
+  // frames the stream card actually paints (a WebRTC video's currentTime moves on without them)
+  await page.evaluate(() => {
+    const video = [...document.querySelectorAll('video')].sort((a, b) => b.videoWidth - a.videoWidth)[0]!;
+    const state = { frames: 0 };
+    (window as unknown as { jvPainted: typeof state }).jvPainted = state;
+    const tick = () => {
+      state.frames++;
+      video.requestVideoFrameCallback(tick);
+    };
+    video.requestVideoFrameCallback(tick);
+  });
+  const painted = () => page.evaluate(() => (window as unknown as { jvPainted: { frames: number } }).jvPainted.frames);
+  await expect(panel.getByText(/^0:3\d \/ 2:00$/)).toBeVisible({ timeout: 60_000 });
+  const before = await painted();
+  await page.waitForTimeout(3_000);
+  expect(await painted()).toBeGreaterThan(before + 45);
+
+  await panel.getByRole('button', { name: 'Stop' }).click();
+});

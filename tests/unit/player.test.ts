@@ -30,7 +30,7 @@ const deferred = <T>() => {
 };
 
 const PARTS = {
-  video: { formatId: "v", format: "v/bv", codec: "avc1", copy: false, ext: "mp4", size: 100 },
+  video: { formatId: "v", format: "v/bv", codec: "vp9", copy: false, ext: "webm", size: 100 },
   audio: { formatId: "a", format: "a/ba", codec: "opus", copy: true, ext: "webm", size: 10 },
 };
 
@@ -234,7 +234,7 @@ describe("ChannelPlayer", () => {
     t.player.add("a", 1);
     await flush();
     expect(t.of("a").map((d) => [d.part?.formatId, path.basename(d.file)])).toEqual([
-      ["v", "video.mp4"],
+      ["v", "video.webm"],
       ["a", "audio.webm"],
     ]);
     expect(t.player.snapshot().now).toMatchObject({ title: "Video a", state: "loading", thumbnail: "/thumb/axxxxxxxxxx.jpg" });
@@ -349,6 +349,21 @@ describe("ChannelPlayer", () => {
     expect(t.encoders).toHaveLength(3);
     expect(t.encoders[2]!.options.start).toBe(20);
     expect(t.connections.filter((c) => c.closed)).toHaveLength(2);
+  });
+
+  it("plays a still growing MP4 only from its start: a seek into it waits for the whole file", async () => {
+    const mp4 = { ...PARTS, video: { ...PARTS.video, codec: "avc1", ext: "mp4" } };
+    const t = setup({ a: vod("a", 200, { parts: mp4 }) });
+    t.player.add("a", 1);
+    await t.grow("a", 0.11);
+    expect(t.encoders[0]!.options).toMatchObject({ start: 0, follow: true });
+    t.encoders[0]!.start();
+    t.player.seek(10);
+    await t.grow("a", 0.9);
+    expect(t.encoders).toHaveLength(1);
+    expect(t.player.snapshot().now).toMatchObject({ state: "loading", position: 10 });
+    await t.downloaded("a");
+    expect(t.encoders[1]!.options).toMatchObject({ start: 10, follow: false });
   });
 
   it("waits with a seek past the download until that part is in", async () => {

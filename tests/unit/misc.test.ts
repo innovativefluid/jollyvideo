@@ -58,6 +58,21 @@ describe("encoder arguments", () => {
     expect(done).not.toContain("-t");
   });
 
+  it("reads a growing MP4 front to back when it plays from the start, since ffmpeg would stop where the file ended", () => {
+    const inputs = (extra: Partial<TEncodeOptions>) => {
+      const args = encoderArgs(options({ input: { video: "/c/video.mp4", audio: "/c/audio.m4a" }, ...extra }));
+      return args.slice(0, args.indexOf("-map")).join(" ");
+    };
+    expect(inputs({ follow: true })).toContain("-follow 1 -seekable 0 -re -i /c/video.mp4");
+    expect(inputs({ follow: true })).toContain("-follow 1 -seekable 0 -re -i /c/audio.m4a");
+    // not when it seeks (slow without seeking, and the player waits for the whole file then), nor once it is complete
+    expect(inputs({ follow: true, start: 30 })).not.toContain("-seekable");
+    expect(inputs({})).not.toContain("-seekable");
+    // WebM grows fine
+    const webm = encoderArgs(options({ input: { video: "/c/video.webm", audio: "/c/audio.webm" }, follow: true }));
+    expect(webm).not.toContain("-seekable");
+  });
+
   it("opens only local files of YouTube's containers, or a livestream's HLS", () => {
     const vod = encoderArgs(options());
     expect(vod.slice(0, vod.indexOf("-i")).join(" ")).toContain("-protocol_whitelist file -format_whitelist mov,matroska");

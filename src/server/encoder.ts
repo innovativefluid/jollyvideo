@@ -62,6 +62,9 @@ export const h264Level = (q: TQuality): { ffmpeg: string; profileLevelId: string
 
 const rtpUrl = (port: number) => `rtp://127.0.0.1:${port}?pkt_size=1200`;
 
+/** YouTube's MP4 family (video .mp4, AAC .m4a): ffmpeg reads only what such a file held when it was opened, unless it reads it front to back */
+export const isMp4 = (file: string) => /\.(mp4|m4a|m4v|mov|3gp)$/i.test(file);
+
 export const encoderArgs = (o: TEncodeOptions): string[] => {
   const q = o.quality;
   const kbps = `${q.videoKbps}k`;
@@ -73,6 +76,9 @@ export const encoderArgs = (o: TEncodeOptions): string[] => {
       : ["-protocol_whitelist", "file", "-format_whitelist", "mov,matroska"]),
     // waits at the end of a file that is still being written
     ...(o.follow ? ["-follow", "1"] : []),
+    // a growing MP4 is read front to back, or ffmpeg stops where the file ended when it opened it
+    // (the player never seeks into one: it waits for the download instead)
+    ...(o.follow && o.start === 0 && isMp4(file) ? ["-seekable", "0"] : []),
     ...(!o.live && o.start > 0 ? ["-ss", String(o.start)] : []),
     ...(o.live && userAgent ? ["-user_agent", userAgent] : []),
     // real time for files, and for livestreams too: without it ffmpeg rushes

@@ -9,7 +9,7 @@ import path from "path";
 import { CAPTION_WINDOW, MAX_QUEUE, type TCaptions, type TCue, type TPlayer, type TStoryboard, type TQueueEntry } from "../contract";
 import type { TMessage } from "../i18n";
 import type { TEncodeOptions, TEncoder, TEncoderEvents, TExit } from "./encoder";
-import { h264Level } from "./encoder";
+import { h264Level, isMp4 } from "./encoder";
 import { errorText, UserError, userMessage } from "./errors";
 import type { TConnection, TOutput } from "./output";
 import type { TSettings } from "./settings";
@@ -693,6 +693,8 @@ export class ChannelPlayer {
     if (!downloads) return false;
     if (downloads.files.every((file) => file.done)) return true;
     if (!downloads.separate || video.duration <= 0) return false;
+    // ffmpeg can read a growing MP4 only from its start (see encoder): a later position waits for the whole file
+    if (position > 0 && downloads.files.some((file) => file.file !== null && isMp4(file.file))) return false;
     const needed = Math.min(1, (position + BUFFER_SECONDS) / video.duration);
     return downloads.files.every((file) => file.bytes > 0 && fraction(file) >= needed);
   }

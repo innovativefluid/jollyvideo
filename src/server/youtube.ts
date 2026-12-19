@@ -199,8 +199,9 @@ type TFormat = {
 const hasVideo = (f: TFormat) => !!f.vcodec && f.vcodec !== "none";
 const hasAudio = (f: TFormat) => !!f.acodec && f.acodec !== "none";
 const usable = (f: TFormat) => !!f.format_id && !f.has_drm;
+/** VP9 first: YouTube serves it as WebM, which ffmpeg reads while it downloads, even after a seek (its H.264 and AV1 are MP4) */
 const codecRank = (vcodec = "") =>
-  vcodec.startsWith("avc1") ? 0 : /^vp0?9/.test(vcodec) ? 1 : vcodec.startsWith("av01") ? 2 : 3;
+  /^vp0?9/.test(vcodec) ? 0 : vcodec.startsWith("avc1") ? 1 : vcodec.startsWith("av01") ? 2 : 3;
 
 type TKey = (number | boolean)[];
 const compare = (a: TKey, b: TKey): number => {
@@ -215,8 +216,8 @@ const best = <T>(items: T[], key: (item: T) => TKey): T | undefined =>
 
 /**
  * The video format closest to the quality setting: as tall as allowed, at the
- * allowed frame rate, SDR (x264 has nothing to map HDR with), and the codec
- * that is cheapest to decode. Smaller keys win.
+ * allowed frame rate, SDR (x264 has nothing to map HDR with), and VP9 over
+ * H.264 over AV1 (see codecRank). Smaller keys win.
  */
 const videoKey = (q: TQuality) => (f: TFormat): TKey => {
   const height = f.height ?? 0;

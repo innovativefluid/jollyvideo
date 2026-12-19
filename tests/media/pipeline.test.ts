@@ -291,13 +291,39 @@ describe("the whole plugin", () => {
 });
 
 describe("files still downloading", () => {
-  it("seek into them, wait at their end while they grow, and stop at the given length", async () => {
-    // like YouTube's separate formats: fragmented MP4 video and WebM audio, each with its index up front
-    const whole = { video: path.join(dir, "whole-video.mp4"), audio: path.join(dir, "whole-audio.webm") };
+  it("keep the picture coming from an MP4 that grows while it plays from its start", async () => {
+    // YouTube's H.264: fragmented MP4. Opened while it grows, ffmpeg used to read only what was there then,
+    // and the picture stopped while the sound (WebM) went on
+    const whole = { video: path.join(dir, "mp4-video.mp4"), audio: path.join(dir, "mp4-audio.webm") };
     await run(["-i", fixture, "-t", "25", "-an", "-c:v", "copy", "-f", "mp4", "-movflags", "+dash+global_sidx", whole.video]);
     await run(["-i", fixture, "-t", "25", "-vn", "-c:a", "copy", "-f", "webm", "-dash", "1", "-cues_to_front", "1", whole.audio]);
     const bytes = { video: await Bun.file(whole.video).bytes(), audio: await Bun.file(whole.audio).bytes() };
-    const growing = { video: path.join(dir, "growing-video.mp4"), audio: path.join(dir, "growing-audio.webm") };
+    const growing = { video: path.join(dir, "mp4-growing.mp4"), audio: path.join(dir, "mp4-growing.webm") };
+    // about the first 5 of 25 seconds
+    const cut = (data: Uint8Array) => Math.floor(data.length * 0.2);
+    writeFileSync(growing.video, bytes.video.subarray(0, cut(bytes.video)));
+    writeFileSync(growing.audio, bytes.audio.subarray(0, cut(bytes.audio)));
+    let downloading = true;
+    const { encoder, stream, output } = await play(QUALITIES["480p30"]!, growing, { follow: true, length: 26, growing: () => downloading });
+    await Bun.sleep(1500);
+    appendFileSync(growing.video, bytes.video.subarray(cut(bytes.video)));
+    appendFileSync(growing.audio, bytes.audio.subarray(cut(bytes.audio)));
+    downloading = false;
+    // well past the first 5 seconds
+    await until(() => encoder.elapsed() >= 7, 10_000);
+    const video = await measure(stream.producers.video!, 3000);
+    await encoder.stop();
+    output.remove();
+    expect(video.frames).toBeGreaterThan(60);
+  }, 60_000);
+
+  it("seek into them, wait at their end while they grow, and stop at the given length", async () => {
+    // like YouTube's VP9 and Opus formats: WebM (Matroska here, for the H.264 fixture), each with its index up front
+    const whole = { video: path.join(dir, "whole-video.mkv"), audio: path.join(dir, "whole-audio.webm") };
+    await run(["-i", fixture, "-t", "25", "-an", "-c:v", "copy", "-f", "matroska", "-dash", "1", "-cues_to_front", "1", whole.video]);
+    await run(["-i", fixture, "-t", "25", "-vn", "-c:a", "copy", "-f", "webm", "-dash", "1", "-cues_to_front", "1", whole.audio]);
+    const bytes = { video: await Bun.file(whole.video).bytes(), audio: await Bun.file(whole.audio).bytes() };
+    const growing = { video: path.join(dir, "growing-video.mkv"), audio: path.join(dir, "growing-audio.webm") };
     // the first 10 of 25 seconds
     const cut = (data: Uint8Array) => Math.floor(data.length * 0.4);
     writeFileSync(growing.video, bytes.video.subarray(0, cut(bytes.video)));
@@ -319,11 +345,14 @@ describe("files still downloading", () => {
     const early = await Promise.race([encoder.exited.then(() => true), Bun.sleep(4000).then(() => false)]);
     expect(early).toBe(false);
 
-    // the rest arrives: it goes on, and stops at 7 seconds by itself
+    // the rest arrives: the picture goes on (ffmpeg's clock alone would also move with the sound), and it stops at 7 seconds by itself
+    const after = await capture(router, stream.producers.video!);
     appendFileSync(growing.video, bytes.video.subarray(cut(bytes.video)));
     appendFileSync(growing.audio, bytes.audio.subarray(cut(bytes.audio)));
     downloading = false;
     const exit = await Promise.race([encoder.exited, Bun.sleep(8000).then(() => null)]);
+    after.close();
+    expect(after.frames).toBeGreaterThan(20);
     output.remove();
     expect(exit?.code).toBe(0);
     expect(encoder.elapsed()).toBeGreaterThanOrEqual(6.5);
