@@ -1,6 +1,6 @@
 {
   "name": "jollyvideo",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Watch YouTube videos and livestreams together in Sharkord voice channels",
   "private": true,
   "type": "module",

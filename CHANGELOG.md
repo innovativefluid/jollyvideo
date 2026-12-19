@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- Fixed: the picture froze and went black 10 to 40 seconds into a video while the sound went on. ffmpeg read YouTube's MP4 video only as far as it had downloaded when playback started.
+- YouTube's VP9 video is now preferred over H.264, since it plays reliably while it downloads. A seek into an MP4 video that is still downloading waits for the download.
+
 ## 0.7.0
 
 Needs Sharkord 0.0.34 or newer.
