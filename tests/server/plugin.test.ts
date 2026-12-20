@@ -22,9 +22,8 @@ let host: ReturnType<typeof fakeHost>;
 const CHANNEL = 5;
 const USER = 1;
 const MODERATOR = 9;
-/** has the role an admin may pick as moderators */
+/** granted the moderate permission in one test */
 const ROLE_USER = 4;
-const ROLE = 42;
 /** may see the private channel */
 const INSIDER = 2;
 const PRIVATE_CHANNEL = 100;
@@ -77,7 +76,7 @@ beforeAll(async () => {
   process.env.JOLLYVIDEO_FFMPEG = script(dir, "ffmpeg", "echo out_time_us=1000000\nexec sleep 60");
   worker = await mediasoup.createWorker({ logLevel: "error" });
   router = await worker.createRouter({ mediaCodecs: SHARKORD_CODECS });
-  host = fakeHost({ router, moderators: [MODERATOR], dataPath: path.join(dir, "data"), roles: { [ROLE_USER]: [ROLE] }, viewers: [INSIDER] });
+  host = fakeHost({ router, moderators: [MODERATOR], dataPath: path.join(dir, "data"), viewers: [INSIDER] });
   await onLoad(host.ctx as never);
 });
 
@@ -91,14 +90,14 @@ afterAll(async () => {
 
 describe("the server half", () => {
   it("registers its actions, commands, route and button", () => {
-    expect(Object.fromEntries([...host.actions].map(([name, action]) => [name, action.requires]))).toEqual({
+    expect(Object.fromEntries([...host.actions].map(([name, action]) => [name, action.requiresNativePermission]))).toEqual({
       state: "JOIN_VOICE_CHANNELS",
       add: "JOIN_VOICE_CHANNELS",
       control: "JOIN_VOICE_CHANNELS",
       playing: "USE_PLUGINS",
       captions: "JOIN_VOICE_CHANNELS",
     });
-    expect(Object.fromEntries([...host.commands].map(([name, command]) => [name, command.requires]))).toEqual({
+    expect(Object.fromEntries([...host.commands].map(([name, command]) => [name, command.requiresNativePermission]))).toEqual({
       watch: "JOIN_VOICE_CHANNELS",
       "watch-skip": "JOIN_VOICE_CHANNELS",
       "watch-stop": "JOIN_VOICE_CHANNELS",
@@ -109,7 +108,8 @@ describe("the server half", () => {
     expect([...host.routes.keys()]).toEqual(["/thumb/*"]);
     expect([...host.events.keys()]).toEqual(["user:left_voice", "user:joined_voice", "voice:runtime_closed"]);
     expect(host.ui()).toEqual({ voice_controls: "JOIN_VOICE_CHANNELS", channel_list_item: "USE_PLUGINS" });
-    expect([...host.settings.keys()]).toEqual(["quality", "maxMinutes", "maxStreams", "channels", "moderatorRoles", "updateYtDlp"]);
+    expect([...host.settings.keys()]).toEqual(["quality", "maxMinutes", "maxStreams", "channels", "updateYtDlp"]);
+    expect([...host.permissionDefinitions.keys()]).toEqual(["moderate"]);
   });
 
   it("only works from a voice channel", async () => {
@@ -249,15 +249,15 @@ describe("the server half", () => {
     }
   });
 
-  it("counts the roles the admin picked as moderators", async () => {
+  it("counts those granted the moderate permission as moderators", async () => {
     await expect(host.action("control", ROLE_USER, CHANNEL, { op: "lock", locked: true })).rejects.toThrow("error.lockModerators");
-    host.settings.set("moderatorRoles", [ROLE]);
+    host.grant("moderate", [ROLE_USER]);
     try {
       expect(await host.action("control", ROLE_USER, CHANNEL, { op: "lock", locked: true })).toMatchObject({ player: { locked: true }, canModerate: true });
       expect(await host.command("watch-lock", ROLE_USER, CHANNEL)).toBe("Unlocked");
       await expect(host.command("watch-lock", USER, CHANNEL)).rejects.toThrow("Only moderators");
     } finally {
-      host.settings.set("moderatorRoles", []);
+      host.grant("moderate", []);
     }
   });
 });

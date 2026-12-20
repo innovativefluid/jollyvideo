@@ -99,7 +99,7 @@ const setup = (videos: Record<string, TResolved | Error>, options: TSetup = {}) 
   };
 
   const deps: TPlayerDeps = {
-    settings: () => ({ quality: QUALITIES["720p30"]!, maxSeconds: 3600, maxStreams: 2, updateYtDlp: false, channels: [], moderatorRoles: [], ...options.settings }),
+    settings: () => ({ quality: QUALITIES["720p30"]!, maxSeconds: 3600, maxStreams: 2, updateYtDlp: false, channels: [], ...options.settings }),
     ready: async () => {},
     ffmpeg: () => "/ffmpeg",
     cacheDir,

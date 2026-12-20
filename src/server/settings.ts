@@ -55,15 +55,6 @@ export const SETTINGS = [
     noneLabel: "Every voice channel",
   },
   {
-    key: "moderatorRoles",
-    name: "Moderator roles",
-    description: "Can lock the player and control it while it is locked. Members who can move members always can.",
-    type: "role",
-    multiple: true,
-    defaultValue: [],
-    noneLabel: "Only members who can move members",
-  },
-  {
     key: "updateYtDlp",
     name: "Update yt-dlp weekly",
     description: "YouTube changes often; an old yt-dlp stops working.",
@@ -80,8 +71,6 @@ export type TSettings = {
   updateYtDlp: boolean;
   /** voice channels videos can be added in; empty = all */
   channels: number[];
-  /** roles that moderate the player, besides members who can move members */
-  moderatorRoles: number[];
 };
 
 type TReader = { get(key: string): unknown };
@@ -105,6 +94,5 @@ export const readSettings = (reader: TReader | undefined): TSettings => {
     maxStreams: wholeNumber(reader?.get("maxStreams"), 2, 1, 20),
     updateYtDlp: typeof updateYtDlp === "boolean" ? updateYtDlp : true,
     channels: ids(reader?.get("channels")),
-    moderatorRoles: ids(reader?.get("moderatorRoles")),
   };
 };

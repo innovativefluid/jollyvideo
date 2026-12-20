@@ -1,19 +1,70 @@
 import z from 'zod';
-import type { Permission } from '../statics/permissions';
+import type { ChannelType } from '../statics/channel-type';
 import type { TLocale } from '../statics/supported-locales';
-/** One argument of a slash command, rendered as a field in the command chip. */
-export type TCommandArg = {
+import type { TPluginAccessPolicy } from './capabilities';
+type TCommandArgBase = {
     name: string;
     description?: string;
-    type: 'string' | 'number' | 'boolean';
     required?: boolean;
     /**
-     * Masks the value in the rendered chip and keeps it out of the plugin log.
+     * Masks the value in the rendered chip, the server activity log and the
+     * message events other plugins receive.
      * For passwords and tokens. It hides the value from onlookers, not from the
      * server.
      */
     sensitive?: boolean;
 };
+/** One of a fixed set of values, shown as `label` and passed as `value`. */
+export type TCommandArgChoice<T extends string | number> = {
+    value: T;
+    label: string;
+};
+export type TStringCommandArg = TCommandArgBase & {
+    type: 'string';
+    /** limits the value to these, shown as a list to pick from */
+    choices?: TCommandArgChoice<string>[];
+    minLength?: number;
+    maxLength?: number;
+    /** used when the argument is left empty */
+    default?: string;
+};
+export type TNumberCommandArg = TCommandArgBase & {
+    type: 'number';
+    /** limits the value to these, shown as a list to pick from */
+    choices?: TCommandArgChoice<number>[];
+    min?: number;
+    max?: number;
+    /** refuses decimals */
+    integer?: boolean;
+    /** used when the argument is left empty */
+    default?: number;
+};
+export type TBooleanCommandArg = TCommandArgBase & {
+    type: 'boolean';
+    /** used when the argument is left empty */
+    default?: boolean;
+};
+/** A user picker. The handler receives the user id, checked to exist. */
+export type TUserCommandArg = TCommandArgBase & {
+    type: 'user';
+};
+/**
+ * A channel picker. The handler receives the channel id, checked to be one the
+ * person running the command can see, and never a direct message.
+ */
+export type TChannelCommandArg = TCommandArgBase & {
+    type: 'channel';
+    /** only channels of these types can be picked */
+    channelTypes?: ChannelType[];
+};
+/** A role picker. The handler receives the role id, checked to exist. */
+export type TRoleCommandArg = TCommandArgBase & {
+    type: 'role';
+};
+export declare const PICKER_ARG_TYPES_LIST: readonly ["user", "channel", "role"];
+export declare const PICKER_ARG_TYPES: Set<"string" | "number" | "boolean" | "user" | "channel" | "role">;
+/** One argument of a slash command, rendered as a field in the command chip. */
+export type TCommandArg = TStringCommandArg | TNumberCommandArg | TBooleanCommandArg | TUserCommandArg | TChannelCommandArg | TRoleCommandArg;
 /** Where an invocation came from, since a command can arrive both ways. */
 export type TInvokerSource = 'chat' | 'api';
 /**
@@ -53,6 +104,14 @@ export type TInvokerContext = {
     locale: TLocale;
 };
 /**
+ * What `executes` receives: the invoker, and a signal aborted when the call runs
+ * past its timeout or the plugin unloads. The caller has been told it failed by
+ * then, so pass the signal to `fetch` and any other long work to stop it too.
+ */
+export type TExecutionContext = TInvokerContext & {
+    signal: AbortSignal;
+};
+/**
  * A slash command. Users type `/name` in chat, and both the invocation and what
  * `executes` returns render as a chip in the channel, so the answer is public.
  *
@@ -65,27 +124,28 @@ export type TInvokerContext = {
  *   name: 'roll',
  *   description: 'Roll a die',
  *   args: [{ name: 'sides', type: 'number', required: true }],
- *   requires: Permission.SEND_MESSAGES,
+ *   requiresNativePermission: Permission.SEND_MESSAGES,
  *   async executes(invoker, args) {
  *     return { message: `${1 + Math.floor(Math.random() * args.sides)}` };
  *   }
  * });
  * ```
  */
-export interface CommandDefinition<TArgs = void> {
+export interface CommandDefinition<TArgs = void> extends TPluginAccessPolicy {
     /** what users type after the slash. two plugins cannot share one */
     name: string;
     description?: string;
     args?: TCommandArg[];
-    requires?: Permission;
     ephemeral?: boolean;
-    executes(ctx: TInvokerContext, args: TArgs): Promise<unknown>;
+    executes(ctx: TExecutionContext, args: TArgs): Promise<unknown>;
 }
-export interface ActionDefinition<TPayload = void> {
+export interface ActionDefinition<TPayload = void> extends TPluginAccessPolicy {
     name: string;
     description?: string;
-    requires?: Permission;
-    executes: (ctx: TInvokerContext, payload: TPayload) => Promise<unknown>;
+    /** Set to false to omit the payload from the server activity log. */
+    logPayload?: boolean;
+    validate?: (payload: unknown) => TPayload | Promise<TPayload>;
+    executes: (ctx: TExecutionContext, payload: TPayload) => Promise<unknown>;
 }
 export type TCommandInfo = {
     pluginId: string;
@@ -132,6 +192,11 @@ export declare const zParsedDomCommand: z.ZodObject<{
     args: z.ZodArray<z.ZodObject<{
         name: z.ZodString;
         value: z.ZodUnknown;
+        type: z.ZodOptional<z.ZodEnum<{
+            user: "user";
+            channel: "channel";
+            role: "role";
+        }>>;
     }, z.core.$strip>>;
 }, z.core.$strip>;
 export type TParsedDomCommand = z.infer<typeof zParsedDomCommand>;
@@ -145,3 +210,4 @@ export type TCommandElement = {
         'data-response'?: string;
     };
 };
+export {};

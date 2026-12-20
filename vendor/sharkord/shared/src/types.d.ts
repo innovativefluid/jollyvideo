@@ -1,10 +1,6 @@
 import { z } from 'zod';
 import { ChannelPermission, type TFile, type TSettings, type TUser } from '.';
 import type { WithOptional } from './type-utils';
-export declare enum ChannelType {
-    TEXT = "TEXT",
-    VOICE = "VOICE"
-}
 export declare enum StreamKind {
     AUDIO = "audio",
     VIDEO = "video",
@@ -39,7 +35,7 @@ export type TRemoteProducerIds = {
     remoteScreenAudioIds: number[];
     remoteExternalStreamIds: number[];
 };
-export type TPublicServerSettings = Pick<TSettings, 'name' | 'description' | 'serverId' | 'storageUploadEnabled' | 'directMessagesEnabled' | 'storageQuota' | 'storageUploadMaxFileSize' | 'storageFileSharingInDirectMessages' | 'storageMaxAvatarSize' | 'storageMaxBannerSize' | 'storageMaxFilesPerMessage' | 'storageSpaceQuotaByUser' | 'storageOverflowAction' | 'enablePlugins' | 'webRtcSimulcastEnabled' | 'enableSearch' | 'showWelcomeDialog' | 'storageSignedUrlsEnabled'> & {
+export type TPublicServerSettings = Pick<TSettings, 'name' | 'description' | 'serverId' | 'storageUploadEnabled' | 'directMessagesEnabled' | 'storageQuota' | 'storageUploadMaxFileSize' | 'storageFileSharingInDirectMessages' | 'storageMaxAvatarSize' | 'storageMaxBannerSize' | 'storageMaxFilesPerMessage' | 'storageSpaceQuotaByUser' | 'storageOverflowAction' | 'enablePlugins' | 'enableLinkPreviews' | 'webRtcSimulcastEnabled' | 'enableSearch' | 'showWelcomeDialog' | 'storageSignedUrlsEnabled' | 'allowRecoveryCodes'> & {
     webRtcMaxBitrate: number;
 };
 export type TMessageMediaMetadata = {
@@ -153,6 +149,16 @@ export type TIpInfo = {
     timezone: string;
 };
 export type TChannelPermissionsMap = Record<ChannelPermission, boolean>;
+export type TChannelPermissionOverrides = {
+    roles: {
+        roleId: number;
+        permissions: ChannelPermission[];
+    }[];
+    users: {
+        userId: number;
+        permissions: ChannelPermission[];
+    }[];
+};
 export type TChannelUserPermissionsMap = Record<number, {
     channelId: number;
     permissions: TChannelPermissionsMap;
@@ -182,7 +188,8 @@ export type TThreadFollowUpdate = TThreadReadState & {
 };
 export type TDirectMessageConversation = {
     channelId: number;
-    userId: number;
+    userId: number | null;
+    pluginId: string | null;
     lastMessageAt: number;
     closedAt: number | null;
 };

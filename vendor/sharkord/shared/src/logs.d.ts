@@ -1,5 +1,5 @@
+import type { ChannelType } from './statics/channel-type';
 import type { TChannel, TRole, TSettings } from './tables';
-import type { ChannelType } from './types';
 export declare enum ActivityLogType {
     SERVER_STARTED = "SERVER_STARTED",
     EDIT_SERVER_SETTINGS = "EDIT_SERVER_SETTINGS",
@@ -11,6 +11,8 @@ export declare enum ActivityLogType {
     USER_UNBANNED = "USER_UNBANNED",
     USER_DELETED = "USER_DELETED",
     USER_UPDATED_PASSWORD = "USER_UPDATED_PASSWORD",
+    USER_RESET_PASSWORD = "USER_RESET_PASSWORD",
+    USER_RESET_CODE_GENERATED = "USER_RESET_CODE_GENERATED",
     USER_CLAIMED_OWNERSHIP = "USER_CLAIMED_OWNERSHIP",
     CREATED_ROLE = "CREATED_ROLE",
     DELETED_ROLE = "DELETED_ROLE",
@@ -75,6 +77,12 @@ export type TActivityLogDetailsMap = {
     };
     [ActivityLogType.USER_LEFT]: {};
     [ActivityLogType.USER_UPDATED_PASSWORD]: {};
+    [ActivityLogType.USER_RESET_PASSWORD]: {
+        codeType: 'personal' | 'reset';
+    };
+    [ActivityLogType.USER_RESET_CODE_GENERATED]: {
+        generatedBy: number;
+    };
     [ActivityLogType.USER_CLAIMED_OWNERSHIP]: {};
     [ActivityLogType.CREATED_ROLE]: {
         roleId: number;

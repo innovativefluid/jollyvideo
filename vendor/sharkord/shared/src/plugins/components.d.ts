@@ -1,23 +1,80 @@
 import type { Permission } from '../statics/permissions';
+import type { TPluginMessageTarget } from './client-sdk';
+export declare const PLUGIN_PAGES_CAPABILITY = "pages";
 /**
  * Where in the client a plugin component can render. Each is a fixed place in
  * the host's own layout, and a slot can hold components from several plugins.
  */
 export declare enum PluginSlot {
+    /** actions for a chat message. */
+    MESSAGE_CONTEXT_MENU = "message_context_menu",
+    /** actions for a member in the right sidebar. */
+    USER_CONTEXT_MENU = "user_context_menu",
+    /** actions for a channel in the left sidebar. */
+    CHANNEL_CONTEXT_MENU = "channel_context_menu",
+    /** actions for a category heading. */
+    CATEGORY_CONTEXT_MENU = "category_context_menu",
+    /** actions for a participant under a voice channel. */
+    VOICE_PARTICIPANT_CONTEXT_MENU = "voice_participant_context_menu",
+    /** actions for a message attachment. */
+    ATTACHMENT_CONTEXT_MENU = "attachment_context_menu",
+    /** controls access to the named Background export while connected or reconnecting. */
+    BACKGROUND = "background",
+    /** beside the author of the first message in a group. */
+    MESSAGE_AUTHOR = "message_author",
+    /** controls access to the messageRenderers export for inline text and links. */
+    MESSAGE_RENDERER = "message_renderer",
+    /** controls access to the linkPreviews export below chat messages. */
+    LINK_PREVIEW = "link_preview",
+    /** above each message body. */
+    MESSAGE_BEFORE_CONTENT = "message_before_content",
+    /** beside the category name in the channel list. */
+    CATEGORY_HEADER = "category_header",
+    /** below the chat header, outside the scrolling message list. */
+    CHANNEL_BANNER = "channel_banner",
+    /** inside a chat with no messages. */
+    CHANNEL_EMPTY_STATE = "channel_empty_state",
+    /** below the bio in the profile dialog and user popover. */
+    USER_PROFILE = "user_profile",
+    /** beside the signed-in user's microphone and sound controls. */
+    USER_CONTROLS = "user_controls",
+    /** beside the voice channel title. */
+    VOICE_CHANNEL_HEADER = "voice_channel_header",
+    /** over the voice stage, including when the channel is empty. */
+    VOICE_OVERLAY = "voice_overlay",
+    /** above the composer, including in threads. */
+    COMPOSER_ABOVE = "composer_above",
+    /** beside the member count in the right sidebar. */
+    MEMBER_LIST_HEADER = "member_list_header",
+    /** in the server menu above the server list entry. */
+    SERVER_DROPDOWN = "server_dropdown",
+    /** below the server name on the connect screen, before sign-in. */
     CONNECT_SCREEN = "connect_screen",
+    /** on the home screen when no channel is selected. */
     HOME_SCREEN = "home_screen",
+    /** beside the composer controls in channels, DMs and threads. */
     CHAT_ACTIONS = "chat_actions",
+    /** in the toolbar shown when hovering over a message. */
     MESSAGE_ACTIONS = "message_actions",
+    /** below the message body and above attachments and reactions. */
     MESSAGE_FOOTER = "message_footer",
+    /** beside each member in the right sidebar. */
     MEMBER_LIST_ITEM = "member_list_item",
+    /** in the action row of the user popover and profile dialog. */
     USER_POPOVER = "user_popover",
+    /** beside each text or voice channel name in the left sidebar. */
     CHANNEL_LIST_ITEM = "channel_list_item",
+    /** in the chat header before the pinned messages button. */
     CHANNEL_HEADER = "channel_header",
+    /** before the built-in actions on the right side of the main toolbar. */
     TOPBAR_RIGHT = "topbar_right",
-    FULL_SCREEN = "full_screen",
+    /** in the plugin's own section of user settings. */
     USER_SETTINGS = "user_settings",
+    /** beside the camera and screen sharing controls while connected to voice. */
     VOICE_CONTROLS = "voice_controls",
+    /** in the top left corner of each participant card on the voice stage. */
     VOICE_USER_CARD = "voice_user_card",
+    /** after each participant's name under a voice channel in the sidebar. */
     VOICE_USER_ROW = "voice_user_row"
 }
 /**
@@ -30,16 +87,75 @@ export declare enum PluginSlot {
  * the server where it has the whole row.
  */
 export type TPluginSlotProps = {
-    [PluginSlot.CONNECT_SCREEN]: EmptyProps;
-    [PluginSlot.HOME_SCREEN]: EmptyProps;
-    /** the composer the button sits in */
-    [PluginSlot.CHAT_ACTIONS]: {
-        channelId: number;
-    };
-    /** the message the row belongs to */
-    [PluginSlot.MESSAGE_ACTIONS]: {
+    [PluginSlot.MESSAGE_CONTEXT_MENU]: {
         messageId: number;
         channelId: number;
+    };
+    [PluginSlot.USER_CONTEXT_MENU]: {
+        userId: number;
+    };
+    [PluginSlot.CHANNEL_CONTEXT_MENU]: {
+        channelId: number;
+    };
+    [PluginSlot.CATEGORY_CONTEXT_MENU]: {
+        categoryId: number;
+    };
+    [PluginSlot.VOICE_PARTICIPANT_CONTEXT_MENU]: {
+        channelId: number;
+        userId: number;
+    };
+    [PluginSlot.ATTACHMENT_CONTEXT_MENU]: {
+        fileId: number;
+        messageId: number;
+        channelId: number;
+    };
+    [PluginSlot.BACKGROUND]: EmptyProps;
+    [PluginSlot.MESSAGE_RENDERER]: EmptyProps;
+    [PluginSlot.LINK_PREVIEW]: EmptyProps;
+    [PluginSlot.MESSAGE_AUTHOR]: {
+        messageId: number;
+        channelId: number;
+        userId: number | null;
+        pluginId: string | null;
+    };
+    [PluginSlot.MESSAGE_BEFORE_CONTENT]: {
+        messageId: number;
+        channelId: number;
+    };
+    [PluginSlot.CATEGORY_HEADER]: {
+        categoryId: number;
+    };
+    [PluginSlot.CHANNEL_BANNER]: {
+        channelId: number;
+    };
+    [PluginSlot.CHANNEL_EMPTY_STATE]: {
+        channelId: number;
+    };
+    [PluginSlot.USER_PROFILE]: {
+        userId: number;
+    };
+    [PluginSlot.USER_CONTROLS]: {
+        userId: number;
+    };
+    [PluginSlot.VOICE_CHANNEL_HEADER]: {
+        channelId: number;
+    };
+    [PluginSlot.VOICE_OVERLAY]: {
+        channelId: number;
+    };
+    [PluginSlot.COMPOSER_ABOVE]: {
+        channelId: number;
+        parentMessageId?: number;
+    };
+    [PluginSlot.MEMBER_LIST_HEADER]: EmptyProps;
+    [PluginSlot.SERVER_DROPDOWN]: EmptyProps;
+    [PluginSlot.CONNECT_SCREEN]: EmptyProps;
+    [PluginSlot.HOME_SCREEN]: EmptyProps;
+    /** pass the thread root ID to sendMessage to reply in this composer. */
+    [PluginSlot.CHAT_ACTIONS]: TPluginSlotProps[PluginSlot.COMPOSER_ABOVE];
+    /** message target for replyToMessage, including the thread root and current pin state. */
+    [PluginSlot.MESSAGE_ACTIONS]: TPluginMessageTarget & {
+        pinned?: boolean;
     };
     /** the message rendered above it */
     [PluginSlot.MESSAGE_FOOTER]: {
@@ -63,7 +179,6 @@ export type TPluginSlotProps = {
         channelId: number;
     };
     [PluginSlot.TOPBAR_RIGHT]: EmptyProps;
-    [PluginSlot.FULL_SCREEN]: EmptyProps;
     [PluginSlot.USER_SETTINGS]: EmptyProps;
     /**
      * the voice channel the user is connected to. beside the camera and screen
@@ -92,7 +207,83 @@ export type TPluginSlotProps = {
 type EmptyProps = Record<string, never>;
 /** A component the host renders, with whatever its slot passes. */
 export type TPluginReactComponent<TProps = EmptyProps> = React.ComponentType<TProps>;
-export type TPluginSlotRequirements = Partial<Record<PluginSlot, Permission>>;
+declare const menuSlots: readonly [PluginSlot.MESSAGE_CONTEXT_MENU, PluginSlot.USER_CONTEXT_MENU, PluginSlot.CHANNEL_CONTEXT_MENU, PluginSlot.CATEGORY_CONTEXT_MENU, PluginSlot.VOICE_PARTICIPANT_CONTEXT_MENU, PluginSlot.ATTACHMENT_CONTEXT_MENU];
+/** slots available to the contextMenus export. */
+export type TPluginMenuSlot = (typeof menuSlots)[number];
+/** one native menu action, scoped to the target that was clicked. */
+export type TPluginMenuItem<S extends TPluginMenuSlot> = {
+    /** unique within this plugin and menu. */
+    id: string;
+    /** text or a function that computes it for the target when the menu opens. */
+    label: string | ((target: TPluginSlotProps[S]) => string);
+    /** optional component that receives the clicked target as props. */
+    icon?: TPluginReactComponent<TPluginSlotProps[S]>;
+    /** omit the action when this returns false. */
+    visible?: (target: TPluginSlotProps[S]) => boolean;
+    /** keep the action visible but unavailable. */
+    disabled?: boolean | ((target: TPluginSlotProps[S]) => boolean);
+    /** called when the user activates the action. */
+    onSelect: (target: TPluginSlotProps[S]) => void | Promise<void>;
+};
+/** export as contextMenus from the client entry point. */
+export type TPluginContextMenus = {
+    [S in TPluginMenuSlot]?: TPluginMenuItem<S>[];
+};
+export declare const isPluginMenuSlot: (slot: PluginSlot) => slot is TPluginMenuSlot;
+/** the original matched text and the message containing it. */
+export type TPluginTextRendererProps = {
+    text: string;
+    messageId: number;
+    channelId: number;
+    userId: number | null;
+};
+/** the original link label, destination and message context. */
+export type TPluginLinkRendererProps = TPluginTextRendererProps & {
+    url: URL;
+};
+/** replaces matching plain text or HTTP links with inline React content. */
+export type TPluginMessageRenderer = {
+    id: string;
+    type: 'text';
+    /** global expression applied separately to each plain text node. */
+    pattern: RegExp;
+    component: TPluginReactComponent<TPluginTextRendererProps>;
+} | {
+    id: string;
+    type: 'link';
+    /** synchronous check for a supported destination. */
+    matches: (url: URL) => boolean;
+    component: TPluginReactComponent<TPluginLinkRendererProps>;
+};
+/** export as messageRenderers with unique IDs in priority order. */
+export type TPluginMessageRenderers = TPluginMessageRenderer[];
+/** the destination, message context and available Open Graph details for a preview card. */
+export type TPluginLinkPreviewProps = Omit<TPluginLinkRendererProps, 'text'> & {
+    preview?: {
+        title?: string;
+        siteName?: string;
+        description?: string;
+        imageUrl?: string;
+        faviconUrl?: string;
+    };
+};
+/** a provider for links matched synchronously before mounting the card. */
+export type TPluginLinkPreview = {
+    id: string;
+    matches: (url: URL) => boolean;
+    component: TPluginReactComponent<TPluginLinkPreviewProps>;
+};
+/** export as linkPreviews with unique IDs in priority order. */
+export type TPluginLinkPreviews = TPluginLinkPreview[];
+export type TPluginSlots = TPluginContextMenus & {
+    [PluginSlot.LINK_PREVIEW]?: TPluginLinkPreviews;
+    [PluginSlot.MESSAGE_RENDERER]?: TPluginMessageRenderers;
+} & {
+    [S in Exclude<PluginSlot, TPluginMenuSlot | PluginSlot.MESSAGE_RENDERER | PluginSlot.LINK_PREVIEW>]?: TPluginReactComponent<TPluginSlotProps[S]>[];
+};
+/** runs hooks while connected or reconnecting. Export it as Background and return null. */
+export type TPluginBackground = () => null;
+export type TPluginSlotRequirements = Partial<Record<PluginSlot | typeof PLUGIN_PAGES_CAPABILITY, Permission>>;
 /**
  * What a plugin's `client/index.js` exports as `components`.
  *
@@ -112,11 +303,9 @@ export type TPluginSlotRequirements = Partial<Record<PluginSlot, Permission>>;
  * server. `@sharkord/ui` is a normal dependency and copies what you use into
  * your bundle; the sdk's own enums and types cost only what you use.
  */
-export type TPluginComponentsMapBySlotId = {
-    [S in PluginSlot]?: TPluginReactComponent<TPluginSlotProps[S]>[];
-};
+export type TPluginComponentsMapBySlotId = Omit<TPluginSlots, PluginSlot.BACKGROUND | PluginSlot.MESSAGE_RENDERER | PluginSlot.LINK_PREVIEW | TPluginMenuSlot>;
 export type TPluginComponentsMap = {
-    [pluginId: string]: TPluginComponentsMapBySlotId;
+    [pluginId: string]: TPluginSlots;
 };
 /**
  * One component a plugin attaches to its own message with `messages.send`.
@@ -172,6 +361,14 @@ export type TPluginTabsMap = {
     [pluginId: string]: TPluginTab[];
 };
 /**
+ * Values a page was opened with through `openPluginPage`. Strings only, so
+ * parse numbers yourself. Empty when the page was opened from the sidebar.
+ */
+export type TPluginPageParams = Record<string, string>;
+export type TPluginPageProps = {
+    params: TPluginPageParams;
+};
+/**
  * One full screen page, opened from its own button in the left sidebar. A
  * plugin can have several, each with its own label.
  */
@@ -180,7 +377,7 @@ export type TPluginPage = {
     id: string;
     /** shown on the sidebar button, so write it in the language you ship */
     label: string;
-    component: TPluginReactComponent;
+    component: TPluginReactComponent<TPluginPageProps>;
     /**
      * The sidebar button's icon, the plugin logo without one. An http(s) or
      * `data:image/...` url, or a component drawing an svg, which can follow the
@@ -191,7 +388,7 @@ export type TPluginPage = {
 /**
  * What a plugin annotates its `pages` export with. Pages render for users
  * holding `USE_PLUGINS`, and all of a plugin's pages share the requirement of
- * its `FULL_SCREEN` slot from `ctx.ui.enable()`.
+ * the `pages` key from `ctx.ui.enable()`.
  *
  * ```tsx
  * export const pages: TPluginPages = [
@@ -205,6 +402,11 @@ export type TPluginPagesMap = {
 };
 /** built-in tab ids: a custom tab claiming one of these is dropped */
 export declare const RESERVED_PLUGIN_TAB_IDS: string[];
+export declare const parsePluginMessageRenderers: (value: unknown) => TPluginMessageRenderers;
+export declare const parsePluginLinkPreviews: (value: unknown) => TPluginLinkPreviews;
+export declare const parsePluginMenuItems: <S extends TPluginMenuSlot>(value: unknown) => TPluginMenuItem<S>[];
+export declare const parsePluginBackground: (value: unknown) => TPluginReactComponent<EmptyProps> | undefined;
+export declare const parsePluginSlots: (mod: Record<string, unknown>) => TPluginSlots;
 export declare const parsePluginTabs: (value: unknown) => TPluginTab[];
 export declare const parsePluginPages: (value: unknown) => TPluginPage[];
 export declare const parseMessageComponentsExport: (value: unknown) => TPluginMessageComponentsMap;

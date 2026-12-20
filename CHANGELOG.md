@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+Needs Sharkord 0.0.35 or newer (plugin SDK 3). Sharkord turns the plugin off when it updates to 0.0.35: turn it back on under Server settings → Plugins → Permissions.
+
+- The *Moderator roles* setting is now Sharkord's own plugin permission *Moderate the player*, given to roles under Server settings → Plugins → Permissions. Members who can move members are still moderators.
+- Built and tested against Sharkord 0.0.35.
+
 ## 0.7.1
 
 - Fixed: the picture froze and went black 10 to 40 seconds into a video while the sound went on. ffmpeg read YouTube's MP4 video only as far as it had downloaded when playback started.

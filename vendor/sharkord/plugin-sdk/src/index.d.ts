@@ -1,7 +1,9 @@
-import type { ActionDefinition, CommandDefinition, TActionContract, TBeforeChannelCreateHook, TBeforeChannelDeleteHook, TBeforeFileSaveHook, TBeforeLoginHook, TBeforeMessageSaveHook, TBeforeProfileUpdateHook, TBeforeReactionHook, TBeforeVoiceJoinHook, TCategory, TChannel, TChannelState, TCommandArg, TCommandContract, TContractActions, TContractCommands, TContractPush, TContractUserData, TInvite, TInvokerContext, TJoinedEmoji, TJoinedMessage, TJoinedPublicUser, TJoinedRole, TPluginActions, TPluginComponentsMapBySlotId, TPluginContract, TPluginMessageComponent, TPluginMessageComponentProps, TPluginMessageComponentsMap, TPluginSettingDefinition, TPluginSlotProps, TPluginSlotRequirements, TPluginStore, TPluginStoreState, TPluginTab, TPluginTabs, TStreamQualityLayer, TVoiceProducerInfo, TVoiceUserState } from '@sharkord/shared';
+import type { ActionDefinition, CommandDefinition, TActionContract, TBeforeChannelCreateHook, TBeforeChannelDeleteHook, TBeforeFileSaveHook, TBeforeLoginHook, TBeforeMessageDeleteHook, TBeforeMessageSaveHook, TBeforeProfileUpdateHook, TBeforeReactionHook, TBeforeVoiceJoinHook, TCategory, TChannel, TChannelPermissionOverrides, TChannelState, TCommandArg, TCommandContract, TContractActions, TContractCommands, TContractPush, TContractUserData, TExecutionContext, TInvite, TInvokerContext, TJoinedEmoji, TJoinedMessage, TJoinedPublicUser, TJoinedRole, TPluginAccessPolicy, TPluginActions, TPluginComponentsMapBySlotId, TPluginContract, TPluginConversation, TPluginMessageComponent, TPluginMessageComponentProps, TPluginMessageComponentsMap, TPluginNotification, TPluginPermissionDefinition, TPluginSettingDefinition, TPluginSlotProps, TPluginSlotRequirements, TPluginStore, TPluginStoreState, TPluginTab, TPluginTabs, TPublicServerSettings, TStreamQualityLayer, TVoiceProducerInfo, TVoiceUserState } from '@sharkord/shared';
 import { ChannelPermission, ChannelType, FileSaveType, MessageSaveType, Permission, PLUGIN_SDK_VERSION, PluginSlot, StreamKind } from '@sharkord/shared';
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { AppData, Producer, Router, RtpParameters, WebRtcTransport } from 'mediasoup/types';
+import type { TPluginApi } from './api';
+import type { TPluginTask } from './tasks';
 /** What to consume, and where its packets go. */
 export type TConsumeOptions = {
     channelId: number;
@@ -28,6 +30,55 @@ export type TVoiceConsumerHandle = {
     /** video only, and needed before the first frame is decodable */
     requestKeyFrame(): Promise<void>;
     close(): void;
+};
+/** Filters and cursor shared by message searches. */
+/**
+ * `userId` narrows a read to what that user can see: private channels they
+ * lack access to, and direct messages they are not part of, are left out. An
+ * unknown or banned user sees nothing. Pass it whenever the result is shown to
+ * a user, so a plugin never reveals what is hidden from them.
+ */
+export type TReadAsUserOptions = {
+    userId?: number;
+};
+export type TListMessagesOptions = TReadAsUserOptions & {
+    channelId: number;
+    limit?: number;
+    /** a message id to page backwards from */
+    before?: number;
+    /** a message id to page forwards from, oldest first. not with `before` */
+    after?: number;
+    /** only the replies in this thread. without it, replies are listed too */
+    parentMessageId?: number;
+    /** only messages this user wrote */
+    authorId?: number;
+    /** only messages this plugin sent, `ctx.pluginId` for your own */
+    pluginAuthorId?: string;
+    /** `true` for pinned messages only, `false` for the rest */
+    pinned?: boolean;
+    /** `true` for messages with attachments only, `false` for the rest */
+    hasFiles?: boolean;
+};
+/** a message with at least one reply */
+export type TPluginThread = {
+    /** the parent message, with `replyCount` and its recent `replyUserIds` */
+    message: TJoinedMessage;
+    lastReplyAt: number;
+};
+/** where the next page starts: the last thread of the page before, as it came */
+export type TPluginThreadsCursor = {
+    message: Pick<TJoinedMessage, 'id'>;
+    lastReplyAt: number;
+};
+export type TPluginThreadDetails = TPluginThread & {
+    /** every distinct user who replied */
+    participantIds: number[];
+    followerIds: number[];
+};
+export type TSearchPluginMessagesOptions = TReadAsUserOptions & {
+    channelId?: number;
+    limit?: number;
+    before?: number;
 };
 /**
  * A stream the plugin produces into a voice channel, so it appears alongside
@@ -72,11 +123,51 @@ export type TExternalStreamHandle = {
         videoLayers?: TStreamQualityLayer[];
     }) => void;
 };
+/** how `messages.send` and `dms.send` post a message */
+export type TPluginMessageSendOptions = {
+    /** the thread root, to post a reply in its thread */
+    parentMessageId?: number;
+    /** the message to quote, as an inline reply */
+    replyToMessageId?: number;
+    files?: {
+        name: string;
+        data: Uint8Array;
+    }[];
+    /**
+     * Whether the host looks up the links in the message. On by default.
+     *
+     * Turn it off and the message renders as written: no link cards, and
+     * no inline image or video for a link that points at one. Worth doing
+     * when the message is already formatted the way you want it, or when
+     * you would rather the server not fetch the url at all.
+     */
+    previews?: boolean;
+    /**
+     * Components from your client bundle's `messageComponents`, rendered
+     * after the message text, in this order. Each one is a `name` from that
+     * export and the `props` it receives. Every client that can read the
+     * message receives the props, so they are not a place for secrets. At
+     * most 5 components and 16 KB.
+     */
+    components?: TPluginMessageComponent[];
+};
+/** a message a user sent to the plugin, see `dms.onMessage` */
+export type TPluginDirectMessage = {
+    messageId: number;
+    /** the conversation, for `messages.send` and `messages.list` */
+    channelId: number;
+    userId: number;
+    content: string;
+    textContent: string;
+    parentMessageId: number | null;
+    replyToMessageId: number | null;
+    fileIds: number[];
+};
 /** the HTTP methods a plugin route can be registered for */
 export type TPluginHttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'OPTIONS';
-export type TPluginHttpRouteOptions = {
+export type TPluginHttpRouteOptions = TPluginAccessPolicy & {
+    /** require a signed-in caller even when both permission checks are absent */
     auth?: boolean;
-    requires?: Permission;
 };
 export type TPluginHttpRouteContext = {
     userId?: number;
@@ -86,7 +177,7 @@ export type TPluginHttpRouteHandler = (req: IncomingMessage, res: ServerResponse
  * Everything a plugin can listen to with `ctx.events.on`. Each name's payload
  * is in `EventPayloads`, so the handler argument is typed from the name.
  */
-export type ServerEvent = 'user:joined' | 'user:left' | 'user:joined_voice' | 'user:left_voice' | 'message:created' | 'message:updated' | 'message:deleted' | 'voice:runtime_initialized' | 'voice:runtime_closed' | 'voice:producer_added' | 'voice:producer_removed' | 'voice:state_updated' | 'setting:set' | 'reaction:added' | 'reaction:removed' | 'message:pinned' | 'message:unpinned' | 'user:banned' | 'user:unbanned' | 'user:kicked' | 'user:created' | 'user:deleted' | 'role:assigned' | 'role:removed' | 'channel:created' | 'channel:updated' | 'channel:deleted' | 'category:created' | 'category:updated' | 'category:deleted' | 'role:created' | 'role:updated' | 'role:deleted' | 'user:updated' | 'invite:created' | 'invite:used' | 'emoji:created';
+export type ServerEvent = 'user:joined' | 'user:left' | 'user:joined_voice' | 'user:left_voice' | 'message:created' | 'message:updated' | 'message:deleted' | 'thread:created' | 'thread:followed' | 'thread:unfollowed' | 'voice:runtime_initialized' | 'voice:runtime_closed' | 'voice:producer_added' | 'voice:producer_removed' | 'voice:state_updated' | 'setting:set' | 'reaction:added' | 'reaction:removed' | 'message:pinned' | 'message:unpinned' | 'user:banned' | 'user:unbanned' | 'user:kicked' | 'user:created' | 'user:deleted' | 'role:assigned' | 'role:removed' | 'channel:created' | 'channel:updated' | 'channel:deleted' | 'channel:permissions_updated' | 'category:created' | 'category:updated' | 'category:deleted' | 'role:created' | 'role:updated' | 'role:deleted' | 'user:updated' | 'invite:created' | 'invite:used' | 'invite:deleted' | 'emoji:created' | 'emoji:updated' | 'emoji:deleted' | 'server:settings_updated';
 /** What each event hands its handler. */
 export interface EventPayloads {
     'user:joined': {
@@ -129,9 +220,37 @@ export interface EventPayloads {
         content: string;
         textContent: string;
     };
+    /**
+     * Deleting a thread's parent deletes its replies too, and each of them fires
+     * this with the parent as `parentMessageId`.
+     */
     'message:deleted': {
         messageId: number;
         channelId: number;
+        /** the thread the message was a reply in, `null` outside one */
+        parentMessageId: number | null;
+    };
+    /** a message got its first reply, from a user or a plugin. fires again when a thread whose replies were all deleted gets a new one */
+    'thread:created': {
+        parentMessageId: number;
+        channelId: number;
+        replyId: number;
+        userId: number | null;
+        pluginId: string | null;
+    };
+    /**
+     * Someone started following a thread: by clicking Follow, by replying or
+     * being mentioned in it, or through `ctx.threads.follow`.
+     */
+    'thread:followed': {
+        parentMessageId: number;
+        channelId: number;
+        userId: number;
+    };
+    'thread:unfollowed': {
+        parentMessageId: number;
+        channelId: number;
+        userId: number;
     };
     'reaction:added': {
         messageId: number;
@@ -202,6 +321,15 @@ export interface EventPayloads {
         channelId: number;
         name: string;
     };
+    'channel:permissions_updated': {
+        channelId: number;
+        target: {
+            roleId: number;
+        } | {
+            userId: number;
+        };
+        permissions: ChannelPermission[] | null;
+    };
     'category:created': {
         categoryId: number;
         name: string;
@@ -241,11 +369,26 @@ export interface EventPayloads {
         code: string;
         userId: number;
     };
+    'invite:deleted': {
+        inviteId: number;
+        code: string;
+    };
     'emoji:created': {
         emojiId: number;
         name: string;
         userId: number;
     };
+    'emoji:updated': {
+        emojiId: number;
+        name: string;
+        previousName: string;
+    };
+    'emoji:deleted': {
+        emojiId: number;
+        name: string;
+    };
+    /** fires on every settings save, even one that only changed private fields */
+    'server:settings_updated': TPublicServerSettings;
     'voice:runtime_initialized': {
         channelId: number;
     };
@@ -342,6 +485,20 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
     /** The id from your manifest. */
     pluginId: string;
     /**
+     * Aborted when the plugin unloads, or when it fails to load, `onLoad` timing
+     * out included. Hand it to whatever outlives a single handler, a socket, a
+     * long poll, a `fetch`, so it stops with the plugin instead of running into
+     * the next load.
+     */
+    signal: AbortSignal;
+    /** publishes and consumes server plugin APIs and events. */
+    api: TPluginApi;
+    /** schedules recurring work for the lifetime of this plugin. */
+    tasks: {
+        /** starts after successful load and returns a function that cancels the task. */
+        register: (task: TPluginTask) => () => void;
+    };
+    /**
      * Writes to the plugin's log, readable by anyone who can manage plugins.
      * Command arguments are deliberately never logged for you: some are marked
      * sensitive, so log them yourself only if you mean to.
@@ -377,15 +534,19 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
      * and return type of `executes` follow from it.
      */
     actions: {
-        register<K extends keyof TContractActions<C> & string>(action: {
+        register<K extends keyof TContractActions<C> & string>(action: TPluginAccessPolicy & {
             name: K;
             description?: string;
+            /** Set to false to omit the payload from the server activity log. */
+            logPayload?: boolean;
             /**
-             * The permission a user needs to call this action. Without it the action
-             * is public; either way a server owner can override the access per role.
+             * Checks the payload before `executes` runs, and hands `executes` what it
+             * returns, so a schema's `parse` fits as is. Throw to refuse the call:
+             * the caller gets a generic invalid input error and your plugin log the
+             * reason.
              */
-            requires?: Permission;
-            executes: (ctx: TInvokerContext, payload: TContractActions<C>[K]['payload']) => Promise<TContractActions<C>[K]['response']>;
+            validate?: (payload: unknown) => TContractActions<C>[K]['payload'] | Promise<TContractActions<C>[K]['payload']>;
+            executes: (ctx: TExecutionContext, payload: TContractActions<C>[K]['payload']) => Promise<TContractActions<C>[K]['response']>;
         }): void;
     };
     /**
@@ -466,37 +627,13 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
          * `content` is HTML and is sanitized before it is stored, so what you send
          * and what everyone sees can differ. A message carrying files may be empty.
          */
-        send(channelId: number, content: string, options?: {
-            parentMessageId?: number;
-            replyToMessageId?: number;
-            files?: {
-                name: string;
-                data: Uint8Array;
-            }[];
-            /**
-             * Whether the host looks up the links in the message. On by default.
-             *
-             * Turn it off and the message renders as written: no link cards, and
-             * no inline image or video for a link that points at one. Worth doing
-             * when the message is already formatted the way you want it, or when
-             * you would rather the server not fetch the url at all.
-             */
-            previews?: boolean;
-            /**
-             * Components from your client bundle's `messageComponents`, rendered
-             * after the message text, in this order. Each one is a `name` from that
-             * export and the `props` it receives. Every client that can read the
-             * message receives the props, so they are not a place for secrets. At
-             * most 5 components and 16 KB.
-             */
-            components?: TPluginMessageComponent[];
-        }): Promise<{
+        send(channelId: number, content: string, options?: TPluginMessageSendOptions): Promise<{
             messageId: number;
         }>;
         /**
-         * Any message, not only the plugin's own. An edit looks the links up
-         * again, so pass `previews: false` here too or a message sent without
-         * cards gets them back.
+         * Only the plugin's own messages. An edit looks the links up again, so
+         * pass `previews: false` here too or a message sent without cards gets
+         * them back.
          */
         edit(messageId: number, content: string, options?: {
             previews?: boolean;
@@ -505,11 +642,26 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
          * Replaces the components of one of your own messages, or removes them
          * with `null`. Not an edit of what the message says, so it leaves no
          * "edited" mark: the way to update a poll's counts on every vote.
+         *
+         * Also works on the message one of your commands created in chat
+         * (`invoker.messageId`): the components then replace the default command
+         * card, and what `executes` returns becomes the fallback for readers who
+         * cannot see plugin components.
          */
         setComponents(messageId: number, components: TPluginMessageComponent[] | null): Promise<void>;
-        /** deletes any message, not only your own, so a plugin can moderate */
+        /**
+         * Deletes any message, not only your own, so a plugin can moderate. Direct
+         * messages between users are out of reach, as if they did not exist.
+         */
         delete(messageId: number): Promise<void>;
-        get(messageId: number): Promise<TJoinedMessage | undefined>;
+        /**
+         * Deletes up to 100 messages in one call, with the same reach as `delete`.
+         * Every id is checked first: one that does not exist or is out of reach
+         * fails the call and nothing is deleted. Collect the ids with `list`.
+         */
+        deleteMany(messageIds: number[]): Promise<void>;
+        /** `undefined` for a message that is missing or hidden from `userId` */
+        get(messageId: number, options?: TReadAsUserOptions): Promise<TJoinedMessage | undefined>;
         /** thread replies cannot be pinned */
         pin(messageId: number): Promise<void>;
         unpin(messageId: number): Promise<void>;
@@ -522,14 +674,32 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
         unreact(messageId: number, emoji: string): Promise<void>;
         /**
          * Newest first. `before` is a message id to page backwards from, so a
-         * second call passes the last id it received.
+         * second call passes the id of the last message it received. With `after`
+         * the order flips to oldest first, to walk forward from a message you
+         * already have.
+         *
+         * Empty for a channel hidden from `userId`, see `TReadAsUserOptions`.
          */
-        list(options: {
-            channelId: number;
-            limit?: number;
-            before?: number;
-            parentMessageId?: number;
-        }): Promise<TJoinedMessage[]>;
+        list(options: TListMessagesOptions): Promise<TJoinedMessage[]>;
+        /**
+         * Finds messages whose text contains `query`, ignoring case, newest first.
+         * The query needs between 2 and 24 characters. Direct messages are never
+         * searched, not even the plugin's own conversations, which `list` reads.
+         *
+         * `userId` limits the search to the channels that user can read. Pass it
+         * whenever the results are shown to a user, so they never see messages
+         * from channels hidden from them.
+         *
+         * `limit` defaults to and is capped at 25. `before` is a message id to
+         * page backwards from, like `list`.
+         */
+        search(query: string, options?: TSearchPluginMessagesOptions): Promise<TJoinedMessage[]>;
+        /** Pass nextBefore as before to continue a truncated search, even on an empty page. */
+        searchPage(query: string, options?: TSearchPluginMessagesOptions): Promise<{
+            messages: TJoinedMessage[];
+            truncated: boolean;
+            nextBefore?: number;
+        }>;
     };
     /**
      * Slash commands users type into chat. The invocation and its answer render
@@ -540,21 +710,16 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
      * fill in; it is the UI side of the same shape.
      */
     commands: {
-        register<K extends keyof TContractCommands<C> & string>(command: {
+        register<K extends keyof TContractCommands<C> & string>(command: TPluginAccessPolicy & {
             name: K;
             description?: string;
             args?: TCommandArg[];
-            /**
-             * The permission a user needs to run this command. Without it the command
-             * is public; either way a server owner can override the access per role.
-             */
-            requires?: Permission;
             /**
              * Answers only the user who ran it, with nothing stored in the channel.
              * For help, errors and confirmations everyone else does not need to see.
              */
             ephemeral?: boolean;
-            executes: (ctx: TInvokerContext, args: TContractCommands<C>[K]['args']) => Promise<TContractCommands<C>[K]['response']>;
+            executes: (ctx: TExecutionContext, args: TContractCommands<C>[K]['args']) => Promise<TContractCommands<C>[K]['response']>;
         }): void;
     };
     /**
@@ -586,14 +751,16 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
         onBeforeReaction(handler: TBeforeReactionHook): void;
         onBeforeProfileUpdate(handler: TBeforeProfileUpdateHook): void;
         onBeforeChannelDelete(handler: TBeforeChannelDeleteHook): void;
+        onBeforeMessageDelete(handler: TBeforeMessageDeleteHook): void;
     };
     /**
      * HTTP routes served under `/plugins/<pluginId>`, so `get('/hello')` answers
      * at `/plugins/my-plugin/hello`.
      *
      * The handler gets node's raw request and response: body parsing, route
-     * params and content types are yours to do. A route is public unless its
-     * options say otherwise, because a webhook receiver has to be.
+     * params and content types are yours to do. Without options the route is
+     * public, including anonymous callers. A named grant, native permission or
+     * auth flag requires a signed-in caller.
      *
      * Every plugin route shares one rate limit.
      */
@@ -611,6 +778,12 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
      * roles and deciding yourself, which drifts the moment the rules change.
      */
     permissions: {
+        /** declare permissions before registering handlers that use them */
+        register(definitions: TPluginPermissionDefinition[]): void;
+        /** check a declared permission against the current role grants */
+        has(userId: number, key: string): Promise<boolean>;
+        /** reject the operation if the caller lacks this plugin permission */
+        requiresPermission(userId: number, key: string): Promise<void>;
         userCan(userId: number, permission: Permission): Promise<boolean>;
         userCanInChannel(userId: number, channelId: number, permission: ChannelPermission): Promise<boolean>;
     };
@@ -653,6 +826,92 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
          * the channel is empty, rather than throwing like the `voice` methods.
          */
         toVoiceChannel(channelId: number, data: TContractPush<C>): void;
+        /**
+         * Everyone online who can see the channel right now. A direct message
+         * between users, or a missing channel, reaches nobody.
+         */
+        toChannel(channelId: number, data: TContractPush<C>): Promise<void>;
+        /**
+         * Everyone online granted one of your declared permissions, owners
+         * included. Throws for a permission you have not registered.
+         */
+        toPermission(permission: string, data: TContractPush<C>): Promise<void>;
+    };
+    /**
+     * Native notifications, shown by the user's own Sharkord the same way
+     * `useNotify` shows them, so a plugin can notify without any client logic.
+     * The user's notification settings, an admin's restriction on this plugin
+     * and the per-plugin rate limit all apply. Only users who are online get
+     * them: there is no delivery later. A click opens Sharkord, and reaches your
+     * `useNotificationClick` with `data` when you have a client.
+     */
+    notifications: {
+        send(userIds: number | number[], notification: TPluginNotification): Promise<void>;
+    };
+    /**
+     * Threads are messages with replies. Read a thread's replies with
+     * `messages.list({ channelId, parentMessageId })`.
+     */
+    threads: {
+        /**
+         * The channel's threads, latest reply first, at most 100 at a time.
+         * Page with the last thread you got as `before`. Empty for a channel
+         * hidden from `userId`, see `TReadAsUserOptions`.
+         */
+        list(options: TReadAsUserOptions & {
+            channelId: number;
+            limit?: number;
+            before?: TPluginThreadsCursor;
+        }): Promise<TPluginThread[]>;
+        /** `undefined` for a missing message, a reply, a message without replies, or one hidden from `userId` */
+        get(parentMessageId: number, options?: TReadAsUserOptions): Promise<TPluginThreadDetails | undefined>;
+        /**
+         * Makes the user follow the thread, exactly as if they clicked Follow:
+         * their sidebar updates live. The user has to be able to see the channel.
+         * Following twice does nothing.
+         */
+        follow(parentMessageId: number, userId: number): Promise<void>;
+        /** unfollowing a thread they do not follow does nothing */
+        unfollow(parentMessageId: number, userId: number): Promise<void>;
+    };
+    /**
+     * Conversations between a user and the plugin. Registering `onMessage` is
+     * what lets users open one: the plugin shows up next to people in their
+     * direct messages until it is disabled. Read history and edit, delete or
+     * react with `messages`, using the conversation's `channelId`.
+     */
+    dms: {
+        /**
+         * Receives every message a user sends to the plugin, never the plugin's
+         * own. Returns a function that stops listening; with no handler left the
+         * plugin can no longer be messaged.
+         */
+        onMessage(handler: (message: TPluginDirectMessage) => void | Promise<void>): () => void;
+        /**
+         * Sends to the conversation with `userId`, creating it the first time. A
+         * conversation the user had closed shows up again with the message.
+         * Needs an `onMessage` handler, so the user can answer. Fails when direct
+         * messages are disabled on the server, or the user does not exist or is
+         * banned.
+         */
+        send(userId: number, content: string, options?: TPluginMessageSendOptions): Promise<{
+            channelId: number;
+            messageId: number;
+        }>;
+        /**
+         * The plugin's own conversations, ordered by `channelId`. `limit`
+         * defaults to and is capped at 100, and `after` is the last `channelId` of
+         * the previous page.
+         */
+        list(options?: {
+            limit?: number;
+            after?: number;
+        }): Promise<TPluginConversation[]>;
+        /**
+         * The conversation with `userId`, or undefined when there is none. Never
+         * creates one, unlike `send`.
+         */
+        get(userId: number): Promise<TPluginConversation | undefined>;
     };
     /**
      * Server-wide key value storage, owned by the plugin and removed with it. The
@@ -665,6 +924,16 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
     storage: {
         get<T = unknown>(key: string): Promise<T | undefined>;
         set(key: string, value: unknown): Promise<void>;
+        /**
+         * Reads the value, passes it to `updater` and stores what it returns, with
+         * nothing able to run in between. Use it instead of `get` then `set`
+         * whenever two handlers could change the same key at once.
+         *
+         * The updater must be synchronous, that is what makes it atomic. Throw in
+         * it to cancel: nothing is written and the error reaches you. Return
+         * `undefined` to delete the key. Resolves with the stored value.
+         */
+        update<T = unknown>(key: string, updater: (current: T | undefined) => T | undefined): Promise<T | undefined>;
         delete(key: string): Promise<void>;
         /**
          * Ordered by key. `limit` defaults to 100, and `after` is the last key of
@@ -682,6 +951,13 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
     userData: {
         get(userId: number): Promise<TContractUserData<C>>;
         set(userId: number, data: TContractUserData<C>): Promise<void>;
+        /**
+         * Reads the user's data, passes it to `updater` and stores what it
+         * returns, with nothing able to run in between. The updater must be
+         * synchronous, and throwing in it writes nothing. Resolves with the
+         * stored data.
+         */
+        update(userId: number, updater: (current: TContractUserData<C>) => TContractUserData<C>): Promise<TContractUserData<C>>;
         delete(userId: number): Promise<void>;
     };
     users: {
@@ -702,8 +978,9 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
         kick(userId: number, reason?: string): Promise<void>;
     };
     channels: {
-        list(): Promise<TChannel[]>;
-        get(channelId: number): Promise<TChannel | undefined>;
+        /** never direct messages. narrowed to `userId`, see `TReadAsUserOptions` */
+        list(options?: TReadAsUserOptions): Promise<TChannel[]>;
+        get(channelId: number, options?: TReadAsUserOptions): Promise<TChannel | undefined>;
         create(input: {
             name: string;
             type: ChannelType;
@@ -722,6 +999,31 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
          * their order after yours.
          */
         reorder(categoryId: number, channelIds: number[]): Promise<void>;
+        /**
+         * The role and user overrides set on the channel, each with the
+         * permissions it allows. A role or user that is not listed has no
+         * override. Passing an entry back to `setPermissions` restores it exactly,
+         * so you can save the overrides before changing them. DM channels are
+         * refused.
+         */
+        getPermissions(channelId: number): Promise<TChannelPermissionOverrides>;
+        /**
+         * Replaces the role's or user's overrides on the channel: what you list is
+         * allowed and every other permission is denied, the same as saving the
+         * channel permission settings. Grant `VIEW_CHANNEL` to let them see a
+         * private channel. DM channels are refused.
+         */
+        setPermissions(channelId: number, target: {
+            roleId: number;
+        } | {
+            userId: number;
+        }, permissions: ChannelPermission[]): Promise<void>;
+        /** removes the role's or user's overrides, so the defaults apply again */
+        clearPermissions(channelId: number, target: {
+            roleId: number;
+        } | {
+            userId: number;
+        }): Promise<void>;
     };
     /**
      * Invites are attributed to a user, `creatorId`, since every invite has one:
@@ -782,6 +1084,13 @@ export interface PluginContext<C extends TPluginContract = TPluginContract> {
         update(categoryId: number, name: string): Promise<void>;
         delete(categoryId: number): Promise<void>;
     };
+    server: {
+        /**
+         * The server's public settings, the same ones every client sees: its
+         * name, upload limits, and which features are turned on.
+         */
+        getSettings(): Promise<TPublicServerSettings>;
+    };
     ui: {
         enable(requirements?: TPluginSlotRequirements): void;
         disable(): void;
@@ -803,7 +1112,10 @@ export type TUpgradeInfo = {
  * yet, so this is the filesystem and the logger only: enough to migrate what
  * lives in `dataPath`.
  */
-export type UpgradePluginContext = Pick<PluginContext, 'pluginId' | 'path' | 'dataPath' | 'logger' | 'log' | 'debug' | 'error'>;
+export type UpgradePluginContext = Pick<PluginContext, 'pluginId' | 'path' | 'dataPath' | 'logger' | 'log' | 'debug' | 'error'> & {
+    /** aborted when `onUpgrade` runs past its timeout */
+    signal: AbortSignal;
+};
 /**
  * What a plugin's `server/index.js` exports.
  *
@@ -847,6 +1159,8 @@ export type PluginModule<C extends TPluginContract = TPluginContract> = {
 };
 type TSharkordState = ReturnType<TPluginStore['getState']>;
 export type { AppData, MediaKind, PlainTransport, PlainTransportOptions, Producer, ProducerOptions, Router, RtpCodecCapability, RtpEncodingParameters, RtpParameters, Transport } from 'mediasoup/types';
-export type { ActionDefinition, CommandDefinition, TActionContract, TBeforeChannelCreateHook, TBeforeChannelDeleteHook, TBeforeFileSaveHook, TBeforeLoginHook, TBeforeMessageSaveHook, TBeforeProfileUpdateHook, TBeforeReactionHook, TBeforeVoiceJoinHook, TCategory, TChannel, TCommandArg, TCommandContract, TInvokerContext, TPluginActions, TPluginComponentsMapBySlotId, TPluginContract, TPluginMessageComponent, TPluginMessageComponentProps, TPluginMessageComponentsMap, TPluginSlotProps, TPluginSlotRequirements, TPluginStore, TPluginStoreState, TPluginTab, TPluginTabs, TSharkordState };
+export type { ActionDefinition, CommandDefinition, TActionContract, TBeforeChannelCreateHook, TBeforeChannelDeleteHook, TBeforeFileSaveHook, TBeforeLoginHook, TBeforeMessageDeleteHook, TBeforeMessageSaveHook, TBeforeProfileUpdateHook, TBeforeReactionHook, TBeforeVoiceJoinHook, TCategory, TChannel, TCommandArg, TCommandContract, TExecutionContext, TInvokerContext, TJoinedPublicUser, TJoinedRole, TPluginAccessPolicy, TPluginActions, TPluginComponentsMapBySlotId, TPluginContract, TPluginConversation, TPluginMessageComponent, TPluginMessageComponentProps, TPluginMessageComponentsMap, TPluginNotification, TPluginPermissionDefinition, TPluginSlotProps, TPluginSlotRequirements, TPluginStore, TPluginStoreState, TPluginTab, TPluginTabs, TSharkordState };
 export * from './actions';
 export { ChannelPermission, ChannelType, FileSaveType, MessageSaveType, Permission, PLUGIN_SDK_VERSION, PluginSlot };
+export type { TPluginApi, TPluginApiChange, TPluginApiInfo } from './api';
+export type { TPluginTask } from './tasks';

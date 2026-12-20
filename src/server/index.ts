@@ -1,6 +1,6 @@
 /** Jollyvideo's server half: actions for the panel, a few chat commands, the players. */
 import type { PluginContext, TInvokerContext } from "@sharkord/plugin-sdk";
-import type { ChannelPermission, Permission } from "@sharkord/shared";
+import type { ChannelPermission, Permission, TPluginAccessPolicy } from "@sharkord/shared";
 import { mkdir, rm, statfs } from "fs/promises";
 import path from "path";
 import { MAX_QUERY_LENGTH, type TControl, type TJollyvideo, type TPlayer, type TViewer } from "../contract";
@@ -21,6 +21,12 @@ const MODERATOR = "MOVE_MEMBERS" as Permission;
 const ADMIN = "MANAGE_PLUGINS" as Permission;
 const USE_PLUGINS = "USE_PLUGINS" as Permission;
 const VIEW_CHANNEL = "VIEW_CHANNEL" as ChannelPermission;
+
+/** the Sharkord permission an action or command needs (fixed: admins cannot override it) */
+const needs = (permission: Permission): TPluginAccessPolicy => ({ requiresNativePermission: permission });
+
+/** Jollyvideo's own permission, granted per role under Server settings → Plugins → Permissions */
+const MODERATE = "moderate";
 
 const DAY_MS = 86_400_000;
 /** a channel left empty this long stops playing, so it gives its slot back */
@@ -61,6 +67,14 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
   await unload?.();
   const log = ctx.logger;
 
+  ctx.permissions.register([
+    {
+      key: MODERATE,
+      name: "Moderate the player",
+      description: "Lock the player, and control it while it is locked. Members who can move members always can.",
+      defaultAccess: "owner",
+    },
+  ]);
   const settingsStore = await ctx.settings.register(SETTINGS);
   const settings = () => readSettings(settingsStore);
 
@@ -190,14 +204,9 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
   ctx.events.on("user:joined_voice", ({ channelId }) => empty.joined(channelId));
   ctx.events.on("voice:runtime_closed", ({ channelId }) => closePlayer(channelId));
 
-  /** members who can move members, and the roles the admin picked */
-  const canModerate = async (userId: number): Promise<boolean> => {
-    if (await ctx.permissions.userCan(userId, MODERATOR)) return true;
-    const roles = settings().moderatorRoles;
-    if (!roles.length) return false;
-    const user = await ctx.users.get(userId);
-    return !!user?.roleIds.some((roleId) => roles.includes(roleId));
-  };
+  /** members who can move members, and the roles granted Jollyvideo's moderate permission */
+  const canModerate = async (userId: number): Promise<boolean> =>
+    (await ctx.permissions.userCan(userId, MODERATOR)) || (await ctx.permissions.has(userId, MODERATE));
 
   /** videos can be added here: every voice channel, unless the admin picked some */
   const allowed = (channelId: number) => {
@@ -296,7 +305,7 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
 
   ctx.actions.register({
     name: "state",
-    requires: IN_VOICE,
+    ...needs(IN_VOICE),
     executes: guarded("state", async (invoker) => {
       let channelId: number;
       try {
@@ -310,26 +319,26 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
 
   ctx.actions.register({
     name: "add",
-    requires: IN_VOICE,
+    ...needs(IN_VOICE),
     executes: guarded("add", async (invoker, payload) => viewer(invoker, (await add(invoker, payload?.query)).snapshot())),
   });
 
   ctx.actions.register({
     name: "control",
-    requires: IN_VOICE,
+    ...needs(IN_VOICE),
     executes: guarded("control", async (invoker, payload) => viewer(invoker, (await control(invoker, parseControl(payload))).snapshot())),
   });
 
   ctx.actions.register({
     name: "playing",
-    requires: USE_PLUGINS,
+    ...needs(USE_PLUGINS),
     executes: guarded("playing", async (invoker) => nowPlaying.visibleTo(invoker.userId)),
   });
 
   // anyone in the channel reads captions, locked or not: they only change that viewer's panel
   ctx.actions.register({
     name: "captions",
-    requires: IN_VOICE,
+    ...needs(IN_VOICE),
     executes: guarded("captions", async (invoker, payload) => {
       const p = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
       if (typeof p.id !== "string" || p.id.length > 64 || typeof p.track !== "string" || !CAPTION_ID.test(p.track) || typeof p.from !== "number" || !Number.isFinite(p.from) || p.from < 0) {
@@ -345,7 +354,7 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
     name: "watch",
     description: "Play a YouTube video, playlist or livestream in your voice channel",
     args: [{ name: "query", description: "YouTube link or search", type: "string", required: true }],
-    requires: IN_VOICE,
+    ...needs(IN_VOICE),
     executes: guarded("watch", async (invoker, args) => {
       await add(invoker, args?.query);
       return "Added";
@@ -355,7 +364,7 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
   ctx.commands.register({
     name: "watch-skip",
     description: "Skip the video playing in your voice channel",
-    requires: IN_VOICE,
+    ...needs(IN_VOICE),
     executes: guarded("watch-skip", async (invoker) => {
       await control(invoker, { op: "skip" });
       return "Skipped";
@@ -365,7 +374,7 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
   ctx.commands.register({
     name: "watch-stop",
     description: "Stop the video and clear the queue",
-    requires: IN_VOICE,
+    ...needs(IN_VOICE),
     executes: guarded("watch-stop", async (invoker) => {
       await control(invoker, { op: "stop" });
       return "Stopped";
@@ -376,7 +385,7 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
     name: "watch-lock",
     description: "Lock or unlock the player: while locked, only moderators control it",
     // moderators include the roles picked in the settings, so the check is in `control`
-    requires: IN_VOICE,
+    ...needs(IN_VOICE),
     executes: guarded("watch-lock", async (invoker) => {
       const locked = !players.open(voiceChannel(invoker)).isLocked;
       await control(invoker, { op: "lock", locked });
@@ -387,7 +396,7 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
   ctx.commands.register({
     name: "watch-update",
     description: "Update yt-dlp now",
-    requires: ADMIN,
+    ...needs(ADMIN),
     ephemeral: true,
     executes: guarded("watch-update", async (invoker) => {
       // also when an admin opened the command to more people

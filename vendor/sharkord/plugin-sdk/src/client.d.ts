@@ -1,4 +1,6 @@
-import type { TContractActions, TContractCommands, TContractPush, TContractUserData, TPluginActions, TPluginComponentsMapBySlotId, TPluginContract, TPluginHotkeyAction, TPluginHotkeyBinding, TPluginHotkeyPhase, TPluginMessageComponentProps, TPluginMessageComponentsMap, TPluginNotification, TPluginPages, TPluginStore, TPluginStoreState, TPluginTabs, TPluginUserData } from '@sharkord/shared';
+import type { TContractActions, TContractCommands, TContractPush, TContractSettings, TContractUserData, TPluginActions, TPluginAttachment, TPluginBackground, TPluginChannelPickerProps, TPluginClientEvents, TPluginClientReactionEvent, TPluginComponentsMapBySlotId, TPluginComposer, TPluginConfirmOptions, TPluginContextMenus, TPluginContract, TPluginDialog, TPluginDialogOptions, TPluginHotkeyAction, TPluginHotkeyBinding, TPluginHotkeyPhase, TPluginLinkPreview, TPluginLinkPreviewProps, TPluginLinkPreviews, TPluginLinkRendererProps, TPluginMenuItem, TPluginMenuSlot, TPluginMessageComponentProps, TPluginMessageComponentsMap, TPluginMessageRenderer, TPluginMessageRenderers, TPluginMessageTarget, TPluginMultiPickerProps, TPluginNotification, TPluginPageParams, TPluginPageProps, TPluginPages, TPluginPickerProps, TPluginRolePickerProps, TPluginSendOptions, TPluginSinglePickerProps, TPluginStore, TPluginStoreState, TPluginTabs, TPluginTextRendererProps, TPluginToast, TPluginToastOptions, TPluginUserData, TPluginUserPickerProps, TUserSettingsTab } from '@sharkord/shared';
+import { ChannelType } from '@sharkord/shared/src/statics/channel-type';
+import { ChannelPermission, Permission } from '@sharkord/shared/src/statics/permissions';
 declare global {
     interface Window {
         /** the host store, exposed before any plugin bundle is imported */
@@ -21,6 +23,8 @@ declare const actions: TPluginActions;
  * Call it once at module scope, not inside a component.
  */
 declare const createCallAction: <C extends TPluginContract>() => import("./actions").TypedCallAction<TContractActions<C>>;
+/** listens for live client events while the component is mounted. */
+declare const useClientEvent: <K extends keyof TPluginClientEvents>(event: K, handler: (data: TPluginClientEvents[K]) => void) => void;
 /**
  * Receives whatever your server sent through `ctx.push`. Pass the contract to
  * type the payload, or nothing to receive it as `unknown`.
@@ -31,6 +35,14 @@ declare const usePush: <C extends TPluginContract = TPluginContract>(handler: (d
  * contract to type what `data` holds and what `save` accepts.
  */
 declare const useUserData: <C extends TPluginContract = TPluginContract>() => TPluginUserData<TContractUserData<C>>;
+/**
+ * The settings you registered with `public: true`, with their defaults filled
+ * in, so there is nothing to wait for. Re-renders when an admin changes one.
+ * Pass the contract to type them.
+ */
+declare const useSettings: <C extends TPluginContract = TPluginContract>() => TContractSettings<C>;
+/** react to changes in the current user's access to a declared plugin permission */
+declare const usePermission: (key: string) => boolean;
 /**
  * Whether the user may run one of this plugin's actions, so the UI can disable
  * a button rather than let the call fail. Pass the contract to autocomplete the
@@ -45,13 +57,27 @@ declare const useCanUseAction: <C extends TPluginContract = TPluginContract>(nam
  * is refused server side either way.
  */
 declare const useCanUseCommand: <C extends TPluginContract = TPluginContract>(name: keyof TContractCommands<C> & string) => boolean;
+/** reads and edits the draft in CHAT_ACTIONS or COMPOSER_ABOVE using the slot's IDs. */
+declare const useComposer: (channelId: number, parentMessageId?: number) => TPluginComposer;
 /**
- * The audio output the user picked in their device settings, for
- * `audio.setSinkId()`, so what you play comes out where the call does.
- * `undefined` means the system default: leave the sink alone then. The device
- * can be unplugged since it was picked, so catch a failing `setSinkId`.
+ * Opens, updates and closes a native dialog for this plugin, and asks for
+ * confirmation with `confirm`.
+ *
+ * ```ts
+ * const { confirm } = useDialog();
+ *
+ * if (!(await confirm({ title: 'Delete all entries?', variant: 'danger' }))) return;
+ * ```
  */
-declare const usePlaybackDeviceId: () => string | undefined;
+declare const useDialog: () => TPluginDialog;
+/** shows, updates and dismisses in-app toasts belonging to this plugin. */
+declare const useToast: () => TPluginToast;
+/** plays local sounds on the selected speaker at a volume from 0 to 100 (default 100). */
+declare const useAudio: (volume?: number) => import("@sharkord/shared").TPluginAudio;
+/** controls the local call and reacts to individual playback volume changes. */
+declare const useVoiceControls: () => import("@sharkord/shared").TPluginVoiceControls;
+/** lists local audio devices and reacts to selection and hardware changes. */
+declare const useVoiceDevices: () => import("@sharkord/shared").TPluginVoiceDevices;
 /**
  * Registers an action the user can bind a key to, in Sharkord's Hotkeys
  * settings or with a `HotkeyInput` from `@sharkord/ui`. Keys work while the game or another app has
@@ -101,7 +127,8 @@ declare const useHotkeyBinding: (id: string) => TPluginHotkeyBinding;
  *
  * Nothing shows, without an error, when the user has not turned on plugin
  * notifications, when none of their roles may receive this plugin's
- * notifications, or when the plugin sent more than 5 in 5 seconds.
+ * notifications, or when the plugin has already shown five system notifications
+ * and new toasts combined in the last five seconds.
  */
 declare const useNotify: () => ((notification: TPluginNotification) => void);
 /**
@@ -114,6 +141,22 @@ declare const useNotify: () => ((notification: TPluginNotification) => void);
  */
 declare const useNotificationClick: (handler: (data: unknown) => void) => void;
 /**
+ * Sharkord's own searchable pickers. They list what the signed-in user can
+ * see, keep up with the store and follow the theme. A single picker hands
+ * `onChange` an id or `null` for none, `multiple` hands it a list.
+ *
+ * ```tsx
+ * <ChannelPicker value={channelId} onChange={setChannelId} />
+ * <RolePicker multiple value={roleIds} onChange={setRoleIds} />
+ * ```
+ *
+ * `filter` narrows the list and gets the whole user, channel or role. Only
+ * valid inside a component Sharkord renders, like the hooks.
+ */
+declare const UserPicker: (props: TPluginUserPickerProps) => import("react").ReactElement<TPluginUserPickerProps, string | import("react").JSXElementConstructor<any>>;
+declare const ChannelPicker: (props: TPluginChannelPickerProps) => import("react").ReactElement<TPluginChannelPickerProps, string | import("react").JSXElementConstructor<any>>;
+declare const RolePicker: (props: TPluginRolePickerProps) => import("react").ReactElement<TPluginRolePickerProps, string | import("react").JSXElementConstructor<any>>;
+/**
  * Reads a slice of Sharkord's state and re-renders when it changes.
  *
  * The selector must return a stable reference for unchanged state: reading a
@@ -121,5 +164,8 @@ declare const useNotificationClick: (handler: (data: unknown) => void) => void;
  * every call is not. Memoize those with `createSelector` from reselect.
  */
 declare const useStoreSelector: <T>(selector: (state: TPluginStoreState) => T) => T;
-export { actions, createCallAction, useCanUseAction, useCanUseCommand, useHotkey, useHotkeyBinding, useNotificationClick, useNotify, usePlaybackDeviceId, usePush, useStoreSelector, useUserData };
-export type { TPluginComponentsMapBySlotId, TPluginHotkeyAction, TPluginHotkeyBinding, TPluginHotkeyPhase, TPluginMessageComponentProps, TPluginMessageComponentsMap, TPluginNotification, TPluginPages, TPluginStoreState, TPluginTabs };
+/** checks a visible channel's permissions as they change. global permissions still apply. */
+declare const useChannelPermission: (channelId: number | undefined, permission: ChannelPermission) => boolean;
+export type { TJoinedMessage, TMessagesCursor, TPluginAudio, TPluginMessagePage, TPluginMessagePageOptions, TPluginVoiceControls, TPluginVoiceDevice, TPluginVoiceDevices, TSearchResultFile, TSearchResultMessage, TSearchResults } from '@sharkord/shared';
+export { actions, ChannelPermission, ChannelPicker, ChannelType, createCallAction, Permission, RolePicker, useAudio, useCanUseAction, useCanUseCommand, useChannelPermission, useClientEvent, useComposer, useDialog, useHotkey, useHotkeyBinding, useNotificationClick, useNotify, usePermission, usePush, UserPicker, useSettings, useStoreSelector, useToast, useUserData, useVoiceControls, useVoiceDevices };
+export type { TPluginAttachment, TPluginBackground, TPluginChannelPickerProps, TPluginClientEvents, TPluginClientReactionEvent, TPluginComponentsMapBySlotId, TPluginComposer, TPluginConfirmOptions, TPluginContextMenus, TPluginDialog, TPluginDialogOptions, TPluginHotkeyAction, TPluginHotkeyBinding, TPluginHotkeyPhase, TPluginLinkPreview, TPluginLinkPreviewProps, TPluginLinkPreviews, TPluginLinkRendererProps, TPluginMenuItem, TPluginMenuSlot, TPluginMessageComponentProps, TPluginMessageComponentsMap, TPluginMessageRenderer, TPluginMessageRenderers, TPluginMessageTarget, TPluginMultiPickerProps, TPluginNotification, TPluginPageParams, TPluginPageProps, TPluginPages, TPluginPickerProps, TPluginRolePickerProps, TPluginSendOptions, TPluginSinglePickerProps, TPluginStoreState, TPluginTabs, TPluginTextRendererProps, TPluginToast, TPluginToastOptions, TPluginUserPickerProps, TUserSettingsTab };

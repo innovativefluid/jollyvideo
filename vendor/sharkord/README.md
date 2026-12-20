@@ -2,8 +2,8 @@
 
 Type declarations generated with `tsc --emitDeclarationOnly` from
 `packages/shared` and `packages/plugin-sdk` of
-[Sharkord v0.0.34](https://github.com/Sharkord/sharkord/tree/v0.0.34)
-(commit 861725e8). Sharkord is MIT licensed, see `LICENSE`.
+[Sharkord v0.0.35](https://github.com/Sharkord/sharkord/tree/v0.0.35)
+(commit 0ab00eb3). Sharkord is MIT licensed, see `LICENSE`.
 
 Types only: nothing here ends up in the plugin bundles, so code imports from
 these packages with `import type`. Two declarations point at Sharkord's server

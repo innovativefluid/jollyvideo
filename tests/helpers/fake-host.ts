@@ -17,17 +17,20 @@ type TFakeStream = {
 
 /**
  * Channels from 100 up are private, seen by `viewers` only. Users 1 to 9 exist,
- * with the roles in `roles`.
+ * with the roles in `roles`. Plugin permissions are held by whom `grant` names.
  */
 export const fakeHost = (options: { router?: Router; moderators?: number[]; dataPath?: string; roles?: Record<number, number[]>; viewers?: number[] } = {}) => {
-  const actions = new Map<string, { requires?: string; executes: THandler }>();
-  const commands = new Map<string, { requires?: string; ephemeral?: boolean; executes: THandler }>();
+  const actions = new Map<string, { requiresNativePermission?: string; executes: THandler }>();
+  const commands = new Map<string, { requiresNativePermission?: string; ephemeral?: boolean; executes: THandler }>();
   const routes = new Map<string, THandler>();
   const events = new Map<string, THandler>();
   const pushes: { channelId: number; data: unknown }[] = [];
   /** pushes to everyone (`to` null) or to some users */
   const broadcasts: { to: number[] | null; data: unknown }[] = [];
   const viewers = new Set(options.viewers ?? []);
+  /** the plugin's own permissions, and who holds them */
+  const permissionDefinitions = new Map<string, { key: string }>();
+  const grants = new Map<string, Set<number>>();
   const user = (id: number) => ({ id, name: `user ${id}`, roleIds: options.roles?.[id] ?? [] });
   const streams: TFakeStream[] = [];
   const logs: string[] = [];
@@ -55,8 +58,8 @@ export const fakeHost = (options: { router?: Router; moderators?: number[]; data
         return { get: (key: string) => settings.get(key), set: (key: string, value: unknown) => settings.set(key, value) };
       },
     },
-    actions: { register: (action: { name: string; requires?: string; executes: THandler }) => actions.set(action.name, action) },
-    commands: { register: (command: { name: string; requires?: string; ephemeral?: boolean; executes: THandler }) => commands.set(command.name, command) },
+    actions: { register: (action: { name: string; requiresNativePermission?: string; executes: THandler }) => actions.set(action.name, action) },
+    commands: { register: (command: { name: string; requiresNativePermission?: string; ephemeral?: boolean; executes: THandler }) => commands.set(command.name, command) },
     http: { get: (route: string, handler: THandler) => routes.set(route, handler) },
     events: {
       on: (event: string, handler: THandler) => {
@@ -74,6 +77,13 @@ export const fakeHost = (options: { router?: Router; moderators?: number[]; data
       get: async (id: number) => (id >= 1 && id <= 9 ? user(id) : undefined),
     },
     permissions: {
+      register: (definitions: { key: string }[]) => {
+        for (const definition of definitions) permissionDefinitions.set(definition.key, definition);
+      },
+      has: async (userId: number, key: string) => {
+        if (!permissionDefinitions.has(key)) throw new Error(`unregistered permission ${key}`);
+        return grants.get(key)?.has(userId) ?? false;
+      },
       userCan: async (userId: number, permission: string) => {
         if (permissionError) throw permissionError;
         return permission === "MOVE_MEMBERS" && moderators.has(userId);
@@ -122,6 +132,9 @@ export const fakeHost = (options: { router?: Router; moderators?: number[]; data
     events,
     pushes,
     broadcasts,
+    permissionDefinitions,
+    /** grants a plugin permission to these users (none = take it away) */
+    grant: (key: string, userIds: number[]) => grants.set(key, new Set(userIds)),
     streams,
     logs,
     settings,

@@ -35,8 +35,11 @@ export type TPluginContract = {
     push?: unknown;
     /** the per-user object behind `ctx.userData` and `useUserData` */
     userData?: Record<string, unknown>;
+    /** the settings registered with `public: true`, as `useSettings` returns them */
+    settings?: Record<string, unknown>;
 };
 export type TContractActions<C extends TPluginContract> = C['actions'] extends TActionContract ? C['actions'] : TActionContract;
 export type TContractCommands<C extends TPluginContract> = C['commands'] extends TCommandContract ? C['commands'] : TCommandContract;
 export type TContractPush<C extends TPluginContract> = C['push'];
 export type TContractUserData<C extends TPluginContract> = C['userData'] extends Record<string, unknown> ? C['userData'] : Record<string, unknown>;
+export type TContractSettings<C extends TPluginContract> = C['settings'] extends Record<string, unknown> ? C['settings'] : Record<string, unknown>;
