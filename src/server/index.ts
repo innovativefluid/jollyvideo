@@ -185,6 +185,7 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
   );
   const closePlayer = (channelId: number) => {
     nowPlaying.update(channelId, null);
+    thumbnails.forget(channelId);
     players.close(channelId).catch((error) => log.error("[players]", errorText(error)));
   };
 
@@ -300,6 +301,8 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
     if (!allowed(voiceChannel(invoker))) throw new UserError("error.channelOff");
     const player = await controllable(invoker);
     player.add(query, invoker.userId);
+    // whoever added it may have left while their rights were checked
+    empty.left(player.channelId);
     return player;
   };
 
@@ -320,6 +323,8 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
   ctx.actions.register({
     name: "add",
     ...needs(IN_VOICE),
+    // Sharkord's activity log need not know what people search for
+    logPayload: false,
     executes: guarded("add", async (invoker, payload) => viewer(invoker, (await add(invoker, payload?.query)).snapshot())),
   });
 
@@ -384,7 +389,7 @@ export const onLoad = async (ctx: PluginContext<TJollyvideo>): Promise<void> => 
   ctx.commands.register({
     name: "watch-lock",
     description: "Lock or unlock the player: while locked, only moderators control it",
-    // moderators include the roles picked in the settings, so the check is in `control`
+    // moderators include those granted the moderate permission, so the check is in `control`
     ...needs(IN_VOICE),
     executes: guarded("watch-lock", async (invoker) => {
       const locked = !players.open(voiceChannel(invoker)).isLocked;

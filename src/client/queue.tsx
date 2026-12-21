@@ -9,7 +9,7 @@ import { GripVertical, ListX, LoaderCircle, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { TControl, TQueueEntry } from "../contract";
 import { cls } from "./classes";
-import { formatTime } from "./format";
+import { formatTime, STEADY_DIGITS } from "./format";
 import { t } from "./text";
 
 type TDrag = {
@@ -28,6 +28,8 @@ type TDrag = {
 
 /** gives up waiting for the server to show a move after this long */
 const SETTLE_MS = 3_000;
+/** about ten rows, fewer in a low window */
+const LIST_HEIGHT = "min(40vh, 280px)";
 
 const moved = <T,>(items: T[], from: number, to: number): T[] => {
   const result = [...items];
@@ -142,8 +144,9 @@ export const Queue = memo(function Queue(props: TQueueProps) {
 
   return (
     <>
-      <ul ref={list} className={cls.queue}>
-        {shown.map((entry, index) => (
+      <div className={cls.queue}>
+        <ul ref={list} className={cls.queueList} style={{ maxHeight: LIST_HEIGHT }}>
+          {shown.map((entry, index) => (
           <li key={entry.id} data-row className={active?.id === entry.id ? cls.queueRowDragging : cls.queueRow} style={shift(index)}>
             {canControl && !entry.playlist && (
               <button
@@ -161,8 +164,8 @@ export const Queue = memo(function Queue(props: TQueueProps) {
                 <GripVertical />
               </button>
             )}
-            <span className={cls.queueMeta}>{meta(entry)}</span>
-            <span className={cls.queueTitle} title={titleOf(entry)}>
+            <span className={cls.queueMeta} style={STEADY_DIGITS}>{meta(entry)}</span>
+            <span className={cls.queueTitle} title={titleOf(entry)} dir="auto">
               {titleOf(entry)}
             </span>
             {canControl && (
@@ -178,7 +181,8 @@ export const Queue = memo(function Queue(props: TQueueProps) {
             )}
           </li>
         ))}
-      </ul>
+        </ul>
+      </div>
       {canControl && queue.length > 1 && (
         <div className={cls.queueFooter}>
           <button type="button" className={cls.smallIconButton} title={t("ui.clear")} aria-label={t("ui.clear")} onClick={() => send({ op: "clear" })}>

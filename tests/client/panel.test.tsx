@@ -191,20 +191,48 @@ describe("the panel", () => {
     expect(document.querySelector("[role=dialog] img")).toBeNull();
   });
 
-  it("seeks with the keyboard", async () => {
-    await open();
-    await show({ player: player({ now: now({ state: "paused", position: 30 }) }), canModerate: false, allowed: true });
-    await act(async () => fireEvent.keyDown(screen.getByRole("slider"), { key: "ArrowRight" }));
-    expect(controls()).toEqual([{ op: "seek", position: 35 }]);
-    expect(screen.getByRole("button", { name: "Play" })).toBeDefined();
-  });
-
   /** the seek bar's track: 200 px wide from x = 100 */
   const layOutTrack = () => {
     const track = document.querySelector<HTMLElement>(`[role=dialog] [data-orientation=horizontal].${cls.sliderTrack.split(" ")[0]}`)!;
     track.getBoundingClientRect = () => ({ left: 100, width: 200, top: 0, height: 6, right: 300, bottom: 6, x: 100, y: 0, toJSON() {} }) as DOMRect;
     return track.parentElement!;
   };
+
+  it("seeks with the keyboard", async () => {
+    await open();
+    await show({ player: player({ now: now({ state: "paused", position: 30 }) }), canModerate: false, allowed: true });
+    const slider = screen.getByRole("slider");
+    // quick presses add up, and seek once
+    for (let i = 0; i < 4; i++) await act(async () => fireEvent.keyDown(slider, { key: "ArrowRight" }));
+    await act(async () => fireEvent.keyDown(slider, { key: "ArrowLeft" }));
+    expect(slider.getAttribute("aria-valuenow")).toBe("45");
+    expect(controls()).toEqual([]);
+    await act(async () => Bun.sleep(400));
+    expect(controls()).toEqual([{ op: "seek", position: 45 }]);
+    expect(screen.getByRole("button", { name: "Play" })).toBeDefined();
+  });
+
+  it("does not lose a key press when the panel closes right after it", async () => {
+    await open();
+    await show({ player: player({ now: now({ position: 30 }) }), canModerate: false, allowed: true });
+    await act(async () => fireEvent.keyDown(screen.getByRole("slider"), { key: "PageUp" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Watch together" })));
+    expect(controls()).toEqual([{ op: "seek", position: 60 }]);
+  });
+
+  it("keeps the bar where it was put while the server answers, and puts it back when refused", async () => {
+    await open();
+    await show({ player: player({ now: now({ position: 10 }) }), canModerate: false, allowed: true });
+    const bar = layOutTrack();
+    const at = () => screen.getByRole("slider").getAttribute("aria-valuenow");
+    failNext = 'jv:{"key":"error.locked"}';
+    fireEvent.pointerDown(bar, { button: 0, pointerId: 1, clientX: 250 });
+    fireEvent.pointerUp(bar, { pointerId: 1, clientX: 250 });
+    expect(at()).toBe("90");
+    await act(async () => Bun.sleep(5));
+    expect(at()).toBe("10");
+  });
+
   const chapters = [
     { start: 0, title: "Intro" },
     { start: 60, title: "The middle" },

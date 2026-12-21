@@ -1,7 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import type { IncomingMessage, ServerResponse } from "http";
 import { formatTime } from "../../src/client/format";
-import { boxWidth, encoderArgs, h264Level, type TEncodeOptions } from "../../src/server/encoder";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "fs";
+import os from "os";
+import path from "path";
+import { boxWidth, encoderArgs, h264Level, startEncoder, type TEncodeOptions } from "../../src/server/encoder";
 import { parseControl } from "../../src/server/index";
 import { closeWhenEmpty, fitted } from "../../src/server/players";
 import { QUALITIES, readSettings } from "../../src/server/settings";
@@ -18,6 +21,24 @@ const options = (extra: Partial<TEncodeOptions> = {}): TEncodeOptions => ({
   ...extra,
 });
 
+describe("ffmpeg", () => {
+  it("gets none of the server's secrets", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "jv-ffmpeg-"));
+    const ffmpeg = path.join(dir, "ffmpeg");
+    writeFileSync(ffmpeg, `#!/bin/sh\nenv > "${dir}/env.txt"\n`);
+    chmodSync(ffmpeg, 0o755);
+    process.env.JV_TEST_SECRET = "s3cret";
+    try {
+      expect((await startEncoder(options({ ffmpeg }), { started() {} }).exited).code).toBe(0);
+    } finally {
+      delete process.env.JV_TEST_SECRET;
+    }
+    const env = readFileSync(path.join(dir, "env.txt"), "utf-8");
+    expect(env).toContain("PATH=");
+    expect(env).not.toContain("s3cret");
+  });
+});
+
 describe("encoder arguments", () => {
   it("scales into a 16:9 box and caps the frame rate", () => {
     const args = encoderArgs(options()).join(" ");
@@ -25,7 +46,8 @@ describe("encoder arguments", () => {
     expect(args).toContain("-fpsmax 60");
     expect(args).toContain("-level:v 3.2");
     expect(args).toContain("-b:v 4000k -maxrate 4000k -bufsize 4000k");
-    expect(args).toContain("-force_key_frames expr:gte(t,n_forced*1)");
+    // a keyframe every second, and none at every cut
+    expect(args).toContain("-force_key_frames expr:gte(t,n_forced*1) -sc_threshold 0");
   });
 
   it("sends picture and sound from one process to two ports, without RTCP to port + 1", () => {
@@ -223,13 +245,23 @@ describe("thumbnails", () => {
     expect([first.result.status, second.result.status, calls]).toEqual([404, 404, 1]);
   });
 
-  it("forgets the oldest of many", async () => {
+  it("serves each channel's last two videos, whatever other channels play, until the channel stops", async () => {
     const thumbs = new Thumbnails("/p", console, async () => jpeg);
-    const first = thumbs.url(1, "v0000000000");
-    for (let i = 1; i < 2001; i++) thumbs.url(1, `v${String(i).padStart(10, "0")}`);
-    const { res, result } = fakeResponse();
-    await thumbs.handle(request(first), res);
-    expect(result.status).toBe(404);
+    const status = async (url: string) => {
+      const { res, result } = fakeResponse();
+      await thumbs.handle(request(url), res);
+      return result.status;
+    };
+    const sheets = Array.from({ length: 300 }, (_, i) => `https://i.ytimg.com/sb/M${i}.jpg`);
+    const [first, second] = [thumbs.url(1, "v0000000001"), thumbs.url(1, "v0000000002")];
+    const board = thumbs.storyboard(1, "v0000000002", sheets).replace("{n}", "299");
+    // many long videos elsewhere
+    for (let channel = 2; channel < 22; channel++) thumbs.storyboard(channel, "v0000000009", sheets);
+    expect([await status(first), await status(second), await status(board)]).toEqual([200, 200, 200]);
+    const third = thumbs.url(1, "v0000000003");
+    expect([await status(first), await status(second), await status(third)]).toEqual([404, 200, 200]);
+    thumbs.forget(1);
+    expect([await status(second), await status(third), await status(board)]).toEqual([404, 404, 404]);
   });
 });
 

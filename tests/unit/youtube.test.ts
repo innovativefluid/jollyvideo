@@ -78,7 +78,7 @@ describe("parseQuery", () => {
 
   it("ignores config files and passes the JavaScript runtime", () => {
     const args = commonArgs({ path: "/y", cookies: "/c.txt", scratch: "/tmp", jsRuntime: { args: ["--js-runtimes", "bun:/bun"], env: {} } });
-    expect(args).toEqual(["--ignore-config", "--no-warnings", "--js-runtimes", "bun:/bun"]);
+    expect(args).toEqual(["--ignore-config", "--js-runtimes", "bun:/bun"]);
   });
 
   it("shows yt-dlp only what it needs of the environment, and its own temp folder", () => {
@@ -241,6 +241,13 @@ describe("parsePlaylist", () => {
   });
 });
 
+describe("titles", () => {
+  it("cannot turn the text around them", () => {
+    const info = JSON.stringify({ id: "dQw4w9WgXcQ", title: "\u202Egnp.exe\u2066 cat\u0007", duration: 1, formats: [] });
+    expect(parseInfo(info, parseQuery("x"), q720p30).title).toBe("gnp.exe  cat");
+  });
+});
+
 describe("describeFailure", () => {
   it("says what went wrong without yt-dlp's details", () => {
     expect(describeFailure("WARNING: x\nERROR: [youtube] abc: Sign in to confirm you’re not a bot.")).toBe("yt.signIn");
@@ -272,6 +279,31 @@ echo '{"id":"dQw4w9WgXcQ","title":"t","duration":1,"formats":[]}'`,
     expect(readFileSync(path.join(dir, "tmp.txt"), "utf-8").trim()).toBe(ran);
     expect(readFileSync(path.join(dir, "cookies-seen.txt"), "utf-8")).toBe("# cookies");
     expect(readdirSync(scratch)).toEqual([]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("let a video be looked up while someone asks for every caption language", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "jv-captions-"));
+    const scratch = path.join(dir, "scratch");
+    mkdirSync(scratch);
+    const ytDlp = script(
+      dir,
+      "yt-dlp",
+      `case "$*" in *--write-subs*) echo x >> "${dir}/captions.log"; exec sleep 5;; esac
+echo '{"id":"dQw4w9WgXcQ","title":"t","duration":1,"formats":[]}'`,
+    );
+    const youtube = createYouTube(() => ({ path: ytDlp, scratch, jsRuntime: { args: [], env: {} } }), { error() {} });
+    const abort = new AbortController();
+    const video = await youtube.resolve(parseQuery("anything"), q720p30, abort.signal);
+    const captions = ["en", "de", "fr", "pl", "ja"].map((id) => youtube.captions(video, { id, label: id, auto: false }, dir, abort.signal).catch(() => "stopped"));
+    await Bun.sleep(100);
+    const started = Date.now();
+    expect((await youtube.resolve(parseQuery("another"), q720p30, new AbortController().signal)).title).toBe("t");
+    expect(Date.now() - started).toBeLessThan(2_000);
+    // one download at a time
+    expect(readFileSync(path.join(dir, "captions.log"), "utf-8")).toBe("x\n");
+    abort.abort();
+    expect(await Promise.all(captions)).toEqual(Array(5).fill("stopped"));
     rmSync(dir, { recursive: true, force: true });
   });
 });

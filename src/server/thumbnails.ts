@@ -1,8 +1,8 @@
 /**
  * Video thumbnails and storyboards (the small frames the time bar previews),
  * fetched by the server so viewers' browsers never contact YouTube. Only
- * images of videos playing are served, and only the last few are kept in
- * memory.
+ * images of each channel's last two videos are served, and only the last few
+ * asked for are kept in memory.
  *
  * The route has to be public (an <img> sends no token), so its URLs carry a
  * random key per voice channel, made at load: without it nobody can ask which
@@ -12,8 +12,8 @@ import type { IncomingMessage, ServerResponse } from "http";
 
 /** images kept in memory; a storyboard sheet is some 30-80 KB */
 const MAX_KEPT = 150;
-/** paths that may be asked for, with the YouTube image each stands for */
-const MAX_ALLOWED = 2_000;
+/** per channel: the one playing, and the one before while its stream card is still up */
+const VIDEOS_KEPT = 2;
 const MAX_BYTES = 512 * 1024;
 /** a thumbnail YouTube would not give is not asked for again for this long */
 const RETRY_AFTER_MS = 5 * 60_000;
@@ -32,12 +32,18 @@ export const isYouTubeImage = (url: string): boolean => {
   }
 };
 
+/** what one voice channel's URLs may ask for */
+type TChannelImages = {
+  key: string;
+  /** video id → its storyboard sheets on YouTube, if it has any; oldest first */
+  videos: Map<string, string[] | null>;
+};
+
 export class Thumbnails {
-  /** YouTube image URL → image, or the fetch still running; oldest first */
+  /** YouTube image URL → image, or the fetch still running; the one asked for longest ago first */
   private readonly kept = new Map<string, Promise<Uint8Array | null>>();
-  /** "key/video id[/sb<n>]" → the YouTube image it serves; oldest first */
-  private readonly allowed = new Map<string, string>();
-  private readonly keys = new Map<number, string>();
+  private readonly channels = new Map<number, TChannelImages>();
+  private readonly byKey = new Map<string, TChannelImages>();
 
   constructor(
     private readonly base: string,
@@ -45,40 +51,56 @@ export class Thumbnails {
     private readonly fetchImage: (url: string) => Promise<Uint8Array | null> = fetchFromYouTube,
   ) {}
 
-  private keyOf(channelId: number): string {
-    let key = this.keys.get(channelId);
-    if (!key) {
-      key = randomKey();
-      this.keys.set(channelId, key);
+  /** the channel's images, with `videoId` among them */
+  private open(channelId: number, videoId: string): TChannelImages {
+    let channel = this.channels.get(channelId);
+    if (!channel) {
+      channel = { key: randomKey(), videos: new Map() };
+      this.channels.set(channelId, channel);
+      this.byKey.set(channel.key, channel);
     }
-    return key;
-  }
-
-  private allow(path: string, source: string) {
-    this.allowed.delete(path);
-    this.allowed.set(path, source);
-    while (this.allowed.size > MAX_ALLOWED) this.allowed.delete(this.allowed.keys().next().value as string);
+    if (!channel.videos.has(videoId)) {
+      channel.videos.set(videoId, null);
+      if (channel.videos.size > VIDEOS_KEPT) channel.videos.delete(channel.videos.keys().next().value as string);
+    }
+    return channel;
   }
 
   /** allows the video's thumbnail in a voice channel and returns the URL to show it with */
   url(channelId: number, videoId: string): string {
-    const path = `${this.keyOf(channelId)}/${videoId}`;
-    this.allow(path, `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
-    return `${this.base}/thumb/${path}.jpg`;
+    return `${this.base}/thumb/${this.open(channelId, videoId).key}/${videoId}.jpg`;
   }
 
   /** allows the video's storyboard sheets in a voice channel; the URL has `{n}` for the sheet's number */
   storyboard(channelId: number, videoId: string, sheets: string[]): string {
-    const path = `${this.keyOf(channelId)}/${videoId}`;
-    sheets.forEach((sheet, index) => {
-      if (isYouTubeImage(sheet)) this.allow(`${path}/sb${index}`, sheet);
-    });
-    return `${this.base}/thumb/${path}/sb{n}.jpg`;
+    const channel = this.open(channelId, videoId);
+    channel.videos.set(videoId, sheets);
+    return `${this.base}/thumb/${channel.key}/${videoId}/sb{n}.jpg`;
+  }
+
+  /** the channel plays nothing any more: its URLs stop working */
+  forget(channelId: number): void {
+    const channel = this.channels.get(channelId);
+    if (!channel) return;
+    this.channels.delete(channelId);
+    this.byKey.delete(channel.key);
+  }
+
+  /** the YouTube image a path stands for, if it may be asked for */
+  private sourceOf(key: string, videoId: string, sheet: string | undefined): string | undefined {
+    const videos = this.byKey.get(key)?.videos;
+    if (!videos?.has(videoId)) return undefined;
+    if (sheet === undefined) return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+    const source = videos.get(videoId)?.[Number(sheet)];
+    return source && isYouTubeImage(source) ? source : undefined;
   }
 
   private image(source: string): Promise<Uint8Array | null> {
     let image = this.kept.get(source);
-    if (!image) {
+    if (image) {
+      this.kept.delete(source);
+      this.kept.set(source, image);
+    } else {
       image = this.fetchImage(source).catch((error) => {
         this.log.error("[thumbnails]", error instanceof Error ? error.message : error);
         return null;
@@ -93,8 +115,8 @@ export class Thumbnails {
   }
 
   handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    const match = /\/thumb\/([0-9a-f]{32}\/[\w-]{11}(?:\/sb\d{1,3})?)\.jpg$/.exec(new URL(req.url ?? "/", "http://x").pathname);
-    const source = match ? this.allowed.get(match[1]!) : undefined;
+    const match = /\/thumb\/([0-9a-f]{32})\/([\w-]{11})(?:\/sb(\d{1,3}))?\.jpg(?:\?|$)/.exec(req.url ?? "");
+    const source = match ? this.sourceOf(match[1]!, match[2]!, match[3]) : undefined;
     const bytes = source ? await this.image(source) : null;
     if (!bytes) {
       res.writeHead(404, { "Cache-Control": "no-store" }).end();

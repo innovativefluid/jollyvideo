@@ -58,7 +58,9 @@ export const cls = {
   /** clamped to two lines inline (TWO_LINES): Sharkord's CSS has no line-clamp-2 since v0.0.31 */
   title: "text-sm font-medium leading-tight break-words overflow-hidden",
   meta: "text-xs text-muted-foreground",
-  queue: "flex flex-col gap-1 border-t pt-3",
+  queue: "border-t pt-3",
+  /** scrolls by itself, so the controls above a long queue stay in reach */
+  queueList: "flex flex-col gap-1 overflow-y-auto",
   queueRow: "flex items-center gap-2 min-w-0 rounded-sm",
   queueRowDragging: "flex items-center gap-2 min-w-0 rounded-sm bg-accent shadow-sm",
   /** the handle a queued video is dragged by */
@@ -71,8 +73,8 @@ export const cls = {
   error: "text-sm text-destructive",
   /** the caption language picker */
   select: "border-input dark:bg-input/30 h-8 max-w-40 rounded-md border bg-transparent px-2 text-xs outline-none",
-  captions: "rounded-md bg-muted/50 px-2 py-1.5 text-sm text-center break-words",
-  captionsFailed: "rounded-md bg-muted/50 px-2 py-1.5 text-xs text-center text-muted-foreground",
+  captions: "flex flex-col justify-center rounded-md bg-muted/50 px-2 py-1.5 text-sm text-center break-words",
+  captionsFailed: "flex flex-col justify-center rounded-md bg-muted/50 px-2 py-1.5 text-xs text-center text-muted-foreground",
   captionLine: "block",
   /** beside a voice channel's name in the channel list, while it plays */
   channelMark: "flex shrink-0 items-center text-green-400",

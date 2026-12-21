@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.1
+
+A performance, security and visual pass.
+
+- Seeking: quick arrow-key presses add up instead of getting lost, and the bar no longer jumps back for a moment after a seek. A burst of seeks starts ffmpeg once, not once each.
+- The panel: the controls no longer jump up and down as captions change, a long queue scrolls by itself below them, times do not wobble, and phones no longer open the keyboard with the panel.
+- A livestream that drops is looked up again as the same stream, even when it came from a search, and ahead of the queue. One that ended while it was queued plays as a video.
+- Trying every caption language can no longer hold up videos.
+- ffmpeg no longer sees the server's environment variables, searches stay out of Sharkord's activity log, and titles cannot reverse the text around them.
+- Fewer keyframes in videos with many cuts, and less work for the time bar's preview images. Images of videos no longer playing are not served any more.
+- The log says so when a video's picture stops while the sound goes on, and shows yt-dlp's warnings when it fails.
+
 ## 0.8.0
 
 Needs Sharkord 0.0.35 or newer (plugin SDK 3). Sharkord turns the plugin off when it updates to 0.0.35: turn it back on under Server settings → Plugins → Permissions.

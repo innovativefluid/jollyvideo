@@ -1,3 +1,6 @@
+/** digits of one width, so a running clock does not wobble; Sharkord's CSS has no class for it */
+export const STEADY_DIGITS = { fontVariantNumeric: "tabular-nums" } as const;
+
 /** 75 → "1:15", 3725 → "1:02:05" */
 export const formatTime = (seconds: number): string => {
   const total = Math.max(0, Math.floor(seconds));

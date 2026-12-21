@@ -69,7 +69,7 @@ afterEach(() => {
   for (const dir of cleanup.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-type TSetup = { settings?: Partial<TSettings>; playlists?: Record<string, TPlaylistEntry[]>; prefetchDelayMs?: number };
+type TSetup = { settings?: Partial<TSettings>; playlists?: Record<string, TPlaylistEntry[]>; prefetchDelayMs?: number; startGapMs?: number };
 
 const setup = (videos: Record<string, TResolved | Error>, options: TSetup = {}) => {
   const cacheDir = mkdtempSync(path.join(os.tmpdir(), "jv-player-"));
@@ -111,7 +111,8 @@ const setup = (videos: Record<string, TResolved | Error>, options: TSetup = {}) 
         const isUrgent = typeof lookup?.urgent === "function" ? lookup.urgent : () => !!lookup?.urgent;
         if (isUrgent()) urgent.push(key);
         urgency.set(key, isUrgent);
-        const found = videos[key];
+        // looked up again, a video goes by its id: the fixture's name padded with x
+        const found = videos[key] ?? videos[key.replace(/x+$/, "")];
         if (!found) throw new UserError("yt.nothingFound");
         if (found instanceof Error) throw found;
         return structuredClone(found);
@@ -180,6 +181,7 @@ const setup = (videos: Record<string, TResolved | Error>, options: TSetup = {}) 
     thumbnail: (videoId) => `/thumb/${videoId}.jpg`,
     storyboard: (videoId, sheets) => `/thumb/${videoId}/sb{n}.jpg?${sheets.length}`,
     prefetchDelayMs: options.prefetchDelayMs ?? 0,
+    startGapMs: options.startGapMs ?? 0,
     slotFree: () => slots,
     slotFreed: () => freed++,
     changed: () => {},
@@ -254,7 +256,7 @@ describe("ChannelPlayer", () => {
     t.encoders[0]!.start();
     expect(t.published).toEqual([{ title: "Video a", bannerUrl: "/thumb/axxxxxxxxxx.jpg" }]);
     t.encoders[0]!.elapsed = 12.6;
-    expect(t.player.snapshot().now).toMatchObject({ state: "playing", position: 12 });
+    expect(t.player.snapshot().now).toMatchObject({ state: "playing", position: 12.6 });
     await t.downloaded("a");
     expect(t.player.snapshot().now?.progress).toBeNull();
     expect(t.encoders).toHaveLength(1);
@@ -322,7 +324,7 @@ describe("ChannelPlayer", () => {
     t.encoders[0]!.elapsed = 30.4;
     t.player.pause();
     expect(t.encoders[0]!.stopped).toBe(true);
-    expect(t.player.snapshot().now).toMatchObject({ state: "paused", position: 30 });
+    expect(t.player.snapshot().now).toMatchObject({ state: "paused", position: 30.4 });
     await flush();
     t.player.resume();
     await flush();
@@ -447,10 +449,48 @@ describe("ChannelPlayer", () => {
       await flush();
       expect(t.encoders).toHaveLength(i + 1);
     }
-    expect(t.resolves).toEqual(["l", "l", "l", "l"]);
+    // the same stream, not whatever a search or the channel has by now
+    const id = live("l").videoId;
+    expect(t.resolves).toEqual(["l", id, id, id]);
+    // ahead of the queue's lookups
+    expect(t.urgent).toEqual(["l", id, id, id]);
     t.encoders[3]!.exit(1);
     await flush();
     expect(t.player.snapshot()).toMatchObject({ now: null, error: { key: "error.liveDropping" } });
+  });
+
+  it("plays a queued livestream that ended meanwhile as a video", async () => {
+    const videos: Record<string, TResolved> = { a: live("a"), l: live("l") };
+    const t = setup(videos);
+    t.player.add("a", 1);
+    t.player.add("l", 1);
+    await flush();
+    expect(t.player.snapshot().queue[0]).toMatchObject({ live: true });
+    videos.l = vod("l", 200);
+    t.tick(10 * 60_000);
+    t.player.skip();
+    await t.downloaded("l");
+    await flush();
+    expect(t.encoders.at(-1)!.options).toMatchObject({ live: false, start: 0 });
+    expect(t.player.snapshot().now).toMatchObject({ live: false, duration: 200 });
+  });
+
+  it("starts one ffmpeg for a burst of seeks, at the last place", async () => {
+    const t = setup({ a: vod("a") }, { startGapMs: 40 });
+    t.player.add("a", 1);
+    await t.downloaded("a");
+    t.encoders[0]!.start();
+    for (let at = 10; at <= 100; at += 10) {
+      t.player.seek(at);
+      await flush();
+    }
+    expect(t.encoders).toHaveLength(1);
+    expect(t.player.snapshot().now).toMatchObject({ state: "loading", position: 100 });
+    t.tick(40);
+    await waitFor(() => t.encoders.length === 2);
+    await Bun.sleep(60);
+    expect(t.encoders).toHaveLength(2);
+    expect(t.encoders[1]!.options.start).toBe(100);
   });
 
   it("ends a livestream that is over without an error", async () => {
@@ -652,8 +692,8 @@ describe("ChannelPlayer", () => {
     t.tick(2 * 3600_000);
     await t.downloaded("a");
     await flush();
-    expect(t.resolves.toSorted()).toEqual(["a", "b", "b"]);
-    expect(t.urgent).toEqual(["a", "b"]);
+    expect(t.resolves.toSorted()).toEqual(["a", "b", vod("b").videoId]);
+    expect(t.urgent).toEqual(["a", vod("b").videoId]);
     expect(t.of("b")).toHaveLength(2);
   });
 

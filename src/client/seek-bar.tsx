@@ -1,14 +1,14 @@
 /**
  * Sharkord's slider, rebuilt without Radix: drag or click to seek, arrow keys
- * step 5 seconds. Pointing at it shows the time (and chapter) a click goes
+ * step 5 seconds and add up while they are pressed in quick succession. Pointing at it shows the time (and chapter) a click goes
  * to; dragging shows where the video will go, and seeks only when let go.
  * Chapters are gaps in the track, as on YouTube.
  */
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { TChapter, TStoryboard } from "../contract";
 import { cls } from "./classes";
-import { formatTime } from "./format";
+import { formatTime, STEADY_DIGITS } from "./format";
 import { t } from "./text";
 
 type TSeekBarProps = {
@@ -23,6 +23,8 @@ type TSeekBarProps = {
 };
 
 const THUMB_PX = 16;
+/** the video seeks once the keys rest this long */
+const KEYS_REST_MS = 350;
 
 /** the chapter `time` is in */
 export const chapterAt = (chapters: TChapter[], time: number): TChapter | null => {
@@ -69,7 +71,12 @@ export const SeekBar = ({ position, duration, buffered, chapters, storyboard, di
   const [dragging, setDragging] = useState<number | null>(null);
   /** the time under the mouse, while it is over the bar */
   const [hover, setHover] = useState<number | null>(null);
-  const value = dragging ?? position;
+  /** where the arrow keys have got to, until they rest */
+  const [keyed, setKeyed] = useState<number | null>(null);
+  const keys = useRef<{ target: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const seek = useRef(onSeek);
+  seek.current = onSeek;
+  const value = dragging ?? keyed ?? position;
   const percent = percentOf(value, duration);
 
   const at = (clientX: number): number => {
@@ -78,9 +85,23 @@ export const SeekBar = ({ position, duration, buffered, chapters, storyboard, di
     return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * duration;
   };
 
+  const commitKeys = () => {
+    const pressed = keys.current;
+    if (!pressed) return;
+    clearTimeout(pressed.timer);
+    keys.current = null;
+    seek.current(pressed.target);
+  };
+  // closing the panel does not lose the last press
+  useEffect(() => commitKeys, []);
+
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (disabled || event.button !== 0) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
+    // the pointer takes over from the keys
+    clearTimeout(keys.current?.timer);
+    keys.current = null;
+    setKeyed(null);
     setDragging(at(event.clientX));
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -96,10 +117,18 @@ export const SeekBar = ({ position, duration, buffered, chapters, storyboard, di
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (disabled) return;
     const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -30, PageUp: 30 }[event.key];
-    const target = event.key === "Home" ? 0 : event.key === "End" ? duration - 1 : step === undefined ? null : value + step;
-    if (target === null) return;
+    const from = keys.current?.target ?? value;
+    const wanted = event.key === "Home" ? 0 : event.key === "End" ? duration - 1 : step === undefined ? null : from + step;
+    if (wanted === null) return;
     event.preventDefault();
-    onSeek(Math.min(Math.max(0, target), Math.max(0, duration - 1)));
+    const target = Math.min(Math.max(0, wanted), Math.max(0, duration - 1));
+    clearTimeout(keys.current?.timer);
+    const timer = setTimeout(() => {
+      commitKeys();
+      setKeyed(null);
+    }, KEYS_REST_MS);
+    keys.current = { target, timer };
+    setKeyed(target);
   };
 
   const preview = dragging ?? hover;
@@ -157,8 +186,8 @@ export const SeekBar = ({ position, duration, buffered, chapters, storyboard, di
             })()}
           >
             {storyboard && <Frame board={storyboard} time={preview} duration={duration} />}
-            <span className={cls.seekPreviewTime}>{formatTime(preview)}</span>
-            {previewChapter?.title && <span className={cls.seekPreviewChapter}>{previewChapter.title}</span>}
+            <span className={cls.seekPreviewTime} style={STEADY_DIGITS}>{formatTime(preview)}</span>
+            {previewChapter?.title && <span className={cls.seekPreviewChapter} dir="auto">{previewChapter.title}</span>}
           </div>,
           document.body,
         )}

@@ -13,6 +13,15 @@ export type TRunOptions = {
   onLine?: (line: string) => void;
 };
 
+/**
+ * What the programs we start get to see of the server's environment: enough to
+ * run and to reach the internet, not Sharkord's secrets.
+ */
+const PASSED_ENV = /^(PATH|PATHEXT|HOME|USER|LOGNAME|LANG|LANGUAGE|LC_\w+|TZ|XDG_\w+|SYSTEMROOT|WINDIR|COMSPEC|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE|(HTTPS?|ALL|NO)_PROXY)$/i;
+
+export const passedEnv = (from: Record<string, string | undefined> = process.env): Record<string, string> =>
+  Object.fromEntries(Object.entries(from).filter((entry): entry is [string, string] => entry[1] !== undefined && PASSED_ENV.test(entry[0])));
+
 /** yt-dlp's info JSON is one line, and with every format and caption listed it can run to megabytes */
 const MAX_COLLECTED = 32 * 1024 * 1024;
 const MAX_LINE = 1024 * 1024;

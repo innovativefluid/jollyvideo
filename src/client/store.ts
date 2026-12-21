@@ -112,7 +112,22 @@ const run = async (send: () => Promise<TViewer>): Promise<boolean> => {
 };
 
 export const add = (query: string): Promise<boolean> => run(() => call("add", { query }));
-export const control = (op: TControl): Promise<boolean> => run(() => call("control", op));
+
+/** a seek shows at once: the bar would jump back until the server answers */
+const showSeek = (position: number) => {
+  const player = view.player;
+  if (!player?.now) return;
+  const state = player.now.state === "paused" ? "paused" : "loading";
+  set({ player: { ...player, now: { ...player.now, position, state } }, receivedAt: performance.now() });
+};
+
+export const control = async (op: TControl): Promise<boolean> => {
+  if (op.op === "seek") showSeek(op.position);
+  const done = await run(() => call("control", op));
+  // refused: back to where the server has it
+  if (!done && op.op === "seek") void refresh();
+  return done;
+};
 
 /** where the video is now: the last known position, counted up while it plays */
 export const positionOf = (current: TView, now = performance.now()): number => {

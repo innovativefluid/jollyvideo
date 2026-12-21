@@ -38,6 +38,8 @@ export type TPlayerDeps = {
   now(): number;
   /** how long a video has to be next before it downloads ahead; PREFETCH_DELAY_MS by default */
   prefetchDelayMs?: number;
+  /** at least this long from one ffmpeg start to the next; START_GAP_MS by default */
+  startGapMs?: number;
 };
 
 /** one file being downloaded */
@@ -91,6 +93,9 @@ type TCurrent = {
   /** when livestream restarts happened, for the restart limit */
   restarts: number[];
   retried: boolean;
+  /** when the last ffmpeg was started, and the next start waiting for START_GAP_MS */
+  startedAt: number;
+  startTimer: ReturnType<typeof setTimeout> | undefined;
 };
 
 const LIVE_RESTARTS = 3;
@@ -109,6 +114,10 @@ const PREFETCH_DELAY_MS = 5_000;
 const KEEP_AHEAD = 2;
 /** older lookups are made again before downloading: YouTube's links expire after some hours */
 const LOOKUP_MAX_AGE_MS = 60 * 60_000;
+/** a livestream may have ended or moved on since */
+const LIVE_LOOKUP_MAX_AGE_MS = 5 * 60_000;
+/** seeks and pauses in quick succession start one ffmpeg, not one each */
+const START_GAP_MS = 400;
 /** what a queued search shows of what was typed */
 const SHOWN_QUERY = 100;
 /** playlists being read at once per channel; each is a lookup */
@@ -338,7 +347,8 @@ export class ChannelPlayer {
       chapters: current.item.video?.chapters ?? [],
       storyboard: this.storyboardOf(current.item.video),
       state: current.state,
-      position: Math.floor(this.position(current)),
+      // to a tenth: clients count on from it, and captions follow it
+      position: Math.round(this.position(current) * 10) / 10,
     };
     return {
       channelId: this.channelId,
@@ -457,7 +467,7 @@ export class ChannelPlayer {
       const settings = this.deps.settings();
       const dir = path.join(this.deps.cacheDir, item.id);
       await mkdir(dir, { recursive: true });
-      const video = await this.deps.youtube.resolve(item.source, settings.quality, item.abort.signal, { urgent: () => item.urgent, saveTo: path.join(dir, "info.json") });
+      const video = await this.deps.youtube.resolve(this.sourceOf(item), settings.quality, item.abort.signal, { urgent: () => item.urgent, saveTo: path.join(dir, "info.json") });
       if (!video.live && settings.maxSeconds > 0) {
         // without a length, nothing says how long or how large it is
         if (video.duration <= 0) throw new UserError("error.unknownLength");
@@ -471,10 +481,15 @@ export class ChannelPlayer {
     return item.resolving;
   }
 
-  /** the lookup, made again when its download links may have expired */
+  /** what to look up: once a search or a channel's livestream was found, that video and not whatever comes up now */
+  private sourceOf(item: TItem): TSource {
+    return item.video ? { kind: "video", videoId: item.video.videoId, start: item.video.start } : item.source;
+  }
+
+  /** the lookup, made again when its links may have expired */
   private async freshVideo(item: TItem): Promise<TResolved> {
     const video = await this.resolve(item, true);
-    if (video.live || this.deps.now() - item.lookedUpAt < LOOKUP_MAX_AGE_MS) return video;
+    if (this.deps.now() - item.lookedUpAt < (video.live ? LIVE_LOOKUP_MAX_AGE_MS : LOOKUP_MAX_AGE_MS)) return video;
     item.resolving = null;
     return this.resolve(item, true);
   }
@@ -656,13 +671,17 @@ export class ChannelPlayer {
       this.changed();
       return;
     }
-    const current: TCurrent = { item, state: "loading", base: 0, run: null, attempt: 0, starting: null, restarts: [], retried: false };
+    const current: TCurrent = { item, state: "loading", base: 0, run: null, attempt: 0, starting: null, restarts: [], retried: false, startedAt: -Infinity, startTimer: undefined };
     this.current = current;
     this.lookAhead();
     this.changed();
     try {
-      const video = await this.resolve(item, true);
+      // a livestream queued a while ago is looked up again: it may be over, and is then played as a video
+      const known = await this.resolve(item, true);
+      const video = known.live ? await this.freshVideo(item) : known;
       if (this.current !== current) return;
+      // as a livestream it had nothing to download
+      if (known.live && !video.live) item.fetching = null;
       current.base = video.start;
       this.output?.relabel(this.label(video));
       this.fetch(item);
@@ -702,7 +721,17 @@ export class ChannelPlayer {
   /** starts playing when the current video is waiting for nothing but itself */
   private maybeStart(current: TCurrent) {
     if (this.current !== current || current.state !== "loading" || current.run || current.starting !== null) return;
-    if (this.canStart(current.item, current.base)) this.startRun(current, current.base);
+    if (!this.canStart(current.item, current.base)) return;
+    const wait = current.startedAt + (this.deps.startGapMs ?? START_GAP_MS) - this.deps.now();
+    if (wait > 0) {
+      current.startTimer ??= setTimeout(() => {
+        current.startTimer = undefined;
+        this.maybeStart(current);
+      }, wait);
+      return;
+    }
+    current.startedAt = this.deps.now();
+    this.startRun(current, current.base);
   }
 
   /** a new ffmpeg with its own transports, from `position` */
@@ -759,6 +788,7 @@ export class ChannelPlayer {
               this.changed();
             },
             growing: follow ? () => downloads!.files.some((file) => !file.done) : undefined,
+            pictureStopped: () => this.deps.log.error(`[ffmpeg ${this.channelId}] no new picture at ${Math.floor(this.position(current))} s, the sound goes on`),
           },
         );
       } catch (error) {
@@ -831,7 +861,7 @@ export class ChannelPlayer {
   /** livestream playlists expire, so a restart looks the stream up again */
   private async restartLive(current: TCurrent) {
     try {
-      const fresh = await this.deps.youtube.resolve(current.item.source, this.deps.settings().quality, current.item.abort.signal);
+      const fresh = await this.deps.youtube.resolve(this.sourceOf(current.item), this.deps.settings().quality, current.item.abort.signal, { urgent: true });
       if (this.current !== current) return;
       if (!fresh.live) {
         this.finish(current, null);

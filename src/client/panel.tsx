@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { MAX_QUERY_LENGTH, type TControl, type TNowPlaying } from "../contract";
 import { captionsAt, choose, firstTrack, useCaptionStore, type TCaptionView } from "./captions";
 import { cls } from "./classes";
-import { formatTime } from "./format";
+import { formatTime, STEADY_DIGITS } from "./format";
 import { Queue } from "./queue";
 import { chapterAt, SeekBar } from "./seek-bar";
 import { add, control, getView, positionOf, refresh, subscribe } from "./store";
@@ -14,6 +14,11 @@ import { say, t } from "./text";
 const WIDTH = 320;
 const TWO_LINES = { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" } as const;
 const GAP = 8;
+/** room for two caption lines: the panel grows upwards, so its controls would jump with every shorter or longer line */
+const CAPTIONS_HEIGHT = 52;
+
+/** a phone's keyboard would cover the panel each time it opens */
+const hasKeyboard = () => typeof matchMedia !== "function" || !matchMedia("(pointer: coarse)").matches;
 
 const useView = () => useSyncExternalStore(subscribe, getView);
 
@@ -70,7 +75,7 @@ const AddRow = (props: { canControl: boolean; canModerate: boolean; allowed: boo
         aria-label={t("ui.placeholder")}
         maxLength={MAX_QUERY_LENGTH}
         spellCheck={false}
-        autoFocus
+        autoFocus={hasKeyboard()}
         disabled={!canAdd}
       />
       <button type="submit" className={cls.iconButton} title={t("ui.add")} aria-label={t("ui.add")} disabled={!canAdd || props.busy || !text.trim()}>
@@ -101,13 +106,13 @@ const Status = ({ now, position }: { now: TNowPlaying; position: number }) => {
   if (now.state === "loading") {
     return (
       <span className={cls.row}>
-        {now.progress !== null && <span className={cls.meta}>{Math.round(now.progress * 100)}%</span>}
+        {now.progress !== null && <span className={cls.meta} style={STEADY_DIGITS}>{Math.round(now.progress * 100)}%</span>}
         <LoaderCircle className={cls.spinner} role="img" aria-label={t("ui.loading")} />
       </span>
     );
   }
   if (now.live) return <span className={cls.liveBadge}>{t("ui.live")}</span>;
-  return <span className={cls.meta}>{`${formatTime(position)} / ${formatTime(now.duration)}`}</span>;
+  return <span className={cls.meta} style={STEADY_DIGITS}>{`${formatTime(position)} / ${formatTime(now.duration)}`}</span>;
 };
 
 /** the video's thumbnail, or an empty frame when there is none or it fails to load */
@@ -133,7 +138,7 @@ const CaptionLines = ({ captions }: { captions: TCaptionView }) => {
   if (!captions.track) return null;
   return (
     <>
-      <p className={captions.failed ? cls.captionsFailed : cls.captions} aria-live="polite">
+      <p className={captions.failed ? cls.captionsFailed : cls.captions} style={{ minHeight: CAPTIONS_HEIGHT }} dir="auto" aria-live="polite">
         {captions.failed
           ? t("error.captions")
           : (captions.lines.length ? captions.lines : ["\u00a0"]).map((line, index) => (
@@ -161,7 +166,7 @@ const CaptionLines = ({ captions }: { captions: TCaptionView }) => {
 const Chapter = ({ now, position }: { now: TNowPlaying; position: number }) => {
   const title = chapterAt(now.chapters, position)?.title;
   return title ? (
-    <p className={cls.chapter} title={title}>
+    <p className={cls.chapter} title={title} dir="auto">
       {title}
     </p>
   ) : null;
@@ -172,7 +177,7 @@ const NowPlaying = ({ now, position, canControl, captions }: { now: TNowPlaying;
     <div className={cls.nowPlaying}>
       <Thumbnail src={now.thumbnail} />
       <div className={cls.nowText}>
-        <p className={cls.title} style={TWO_LINES} title={now.title}>
+        <p className={cls.title} style={TWO_LINES} title={now.title} dir="auto">
           {now.title}
         </p>
         <Chapter now={now} position={position} />

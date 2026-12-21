@@ -7,7 +7,7 @@
  * them as they grow, which it does forever, so it is stopped once the
  * download is done and nothing more comes.
  */
-import { readLines, tail } from "./proc";
+import { passedEnv, readLines, tail } from "./proc";
 import type { TQuality } from "./settings";
 
 export type TRtpTarget = { port: number; payloadType: number; ssrc: number };
@@ -46,6 +46,8 @@ export type TEncoderEvents = {
   started(): void;
   /** with `follow`: the files are still being written, so a pause is the download being behind */
   growing?(): boolean;
+  /** no new picture for PICTURE_STALL_MS while the sound goes on */
+  pictureStopped?(): void;
 };
 
 /** the 16:9 box a quality fits video into, so ultrawide and portrait stay within the H.264 level */
@@ -112,6 +114,8 @@ export const encoderArgs = (o: TEncodeOptions): string[] => {
     // a keyframe every second: viewers who join, or a producer swap after a
     // seek, get a picture right away since nothing can ask ffmpeg for one
     "-force_key_frames", "expr:gte(t,n_forced*1)",
+    // and only those: x264 adds one at every cut or flash otherwise, half as many again in a music video (measured, same quality)
+    "-sc_threshold", "0",
     ...length,
     "-payload_type", String(o.video.payloadType),
     "-ssrc", String(o.video.ssrc),
@@ -132,24 +136,45 @@ export const encoderArgs = (o: TEncodeOptions): string[] => {
 
 /** ffmpeg that stops moving for this long with nothing to wait for is stuck, or a livestream ended */
 const STALL_MS = 20_000;
+/** the sound alone keeps ffmpeg's clock going, so a picture that stops is only seen by its frames */
+const PICTURE_STALL_MS = 15_000;
 /** following finished files near `length`, a short pause means their end (durations are rounded) */
 const END_STALL_MS = 2_500;
 
 export const startEncoder = (options: TEncodeOptions, events: TEncoderEvents): TEncoder => {
-  const child = Bun.spawn(encoderArgs(options), { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const child = Bun.spawn(encoderArgs(options), {
+    // it reads files from the internet: it gets no secrets of the server's either
+    env: { ...passedEnv(), ...(process.env.LD_LIBRARY_PATH ? { LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH } : {}) },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   let elapsed = 0;
   let started = false;
   let lastMove = Date.now();
+  let frames = 0;
+  let lastFrame = Date.now();
+  let pictureStopped = false;
 
   const watchdog = setInterval(() => {
     // waits for a download that is behind; a failed download ends the video by itself
-    if (events.growing?.()) lastMove = Date.now();
+    if (events.growing?.()) lastMove = lastFrame = Date.now();
+    if (started && !pictureStopped && Date.now() - lastFrame > PICTURE_STALL_MS && Date.now() - lastMove < PICTURE_STALL_MS) {
+      pictureStopped = true;
+      events.pictureStopped?.();
+    }
     const still = Date.now() - lastMove;
     const nearEnd = !!options.follow && options.length !== undefined && elapsed >= options.length - 4;
     if (still > STALL_MS || (nearEnd && still > END_STALL_MS)) child.kill("SIGKILL");
   }, 500);
 
   const progress = readLines(child.stdout, (line) => {
+    const frame = /^frame=\s*(\d+)/.exec(line);
+    if (frame) {
+      if (Number(frame[1]) > frames) lastFrame = Date.now();
+      frames = Number(frame[1]);
+      return;
+    }
     const match = /^out_time_us=(\d+)/.exec(line);
     if (!match) return;
     const seconds = Number(match[1]) / 1e6;

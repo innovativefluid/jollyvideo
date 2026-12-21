@@ -9,7 +9,7 @@ import { MAX_QUERY_LENGTH, MAX_QUEUE, type TCaptionTrack, type TChapter, type TC
 import type { TMessageKey } from "../i18n";
 import { UserError } from "./errors";
 import { isYouTubeImage } from "./thumbnails";
-import { limiter, run, type TRunOptions } from "./proc";
+import { limiter, passedEnv, run, type TRunOptions } from "./proc";
 import type { TQuality } from "./settings";
 
 export type TSource =
@@ -73,19 +73,15 @@ type TYtDlp = {
   jsRuntime: { args: string[]; env: Record<string, string> };
 };
 
-/**
- * What yt-dlp and the JavaScript it runs for YouTube get to see of the
- * server's environment: enough to run and to reach the internet, not
- * Sharkord's secrets.
- */
-const PASSED_ENV = /^(PATH|PATHEXT|HOME|USER|LOGNAME|LANG|LANGUAGE|LC_\w+|TZ|XDG_\w+|SYSTEMROOT|WINDIR|COMSPEC|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE|(HTTPS?|ALL|NO)_PROXY)$/i;
-
-export const ytDlpEnv = (tools: TYtDlp, tmp: string, from: Record<string, string | undefined> = process.env): Record<string, string> => {
-  const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(from)) if (value !== undefined && PASSED_ENV.test(name)) env[name] = value;
+/** for yt-dlp and the JavaScript it runs for YouTube */
+export const ytDlpEnv = (tools: TYtDlp, tmp: string, from?: Record<string, string | undefined>): Record<string, string> => ({
+  ...passedEnv(from),
   // PyInstaller unpacks itself into the run's own temp folder, which goes with the run
-  return { ...env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...tools.jsRuntime.env };
-};
+  TMPDIR: tmp,
+  TEMP: tmp,
+  TMP: tmp,
+  ...tools.jsRuntime.env,
+});
 
 /** how long a stopped yt-dlp has to clean up before it is killed (proc.ts) and its folder removed */
 const STOP_GRACE_MS = 3_000;
@@ -122,8 +118,8 @@ const toUrl = (text: string): URL | null => {
   return null;
 };
 
-/** control characters: nothing to show, and six bytes each in a push */
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
+/** control characters: nothing to show, and six bytes each in a push; and those that turn the direction of the text around them */
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
 
 export const parseQuery = (input: string): TSource => {
   const text = input.replace(CONTROL, " ").trim().replace(/\s+/g, " ");
@@ -157,10 +153,12 @@ export const sourceArg = (source: TSource): string => {
 };
 
 /** options every yt-dlp call shares: nothing from a config file, our JavaScript runtime */
-export const commonArgs = (tools: TYtDlp): string[] => ["--ignore-config", "--no-warnings", ...tools.jsRuntime.args];
+export const commonArgs = (tools: TYtDlp): string[] => ["--ignore-config", ...tools.jsRuntime.args];
 
 /** lookups across the whole server; each one is a yt-dlp with a JavaScript runtime */
 const LOOKUPS_AT_ONCE = 2;
+/** caption downloads have their own place: a viewer trying every language must not hold up videos */
+const CAPTIONS_AT_ONCE = 1;
 
 /** turns yt-dlp's last error into something worth showing */
 export const describeFailure = (stderr: string): TMessageKey => {
@@ -446,6 +444,7 @@ const progressLine = (line: string): { bytes: number; total: number | null } | n
 
 export const createYouTube = (tools: () => TYtDlp, log: { error(...args: unknown[]): void }): TYouTube => {
   const lookups = limiter(LOOKUPS_AT_ONCE);
+  const captionDownloads = limiter(CAPTIONS_AT_ONCE);
 
   /**
    * Each run gets a temp folder of its own: for what yt-dlp unpacks when it
@@ -477,7 +476,8 @@ export const createYouTube = (tools: () => TYtDlp, log: { error(...args: unknown
   };
 
   const fail = (stderr: string): never => {
-    log.error("[yt-dlp]", stderr.trim().split("\n").slice(-3).join(" | "));
+    // its warnings often say why
+    log.error("[yt-dlp]", stderr.trim().split("\n").slice(-4).join(" | "));
     throw new UserError(describeFailure(stderr));
   };
 
@@ -528,7 +528,7 @@ export const createYouTube = (tools: () => TYtDlp, log: { error(...args: unknown
     },
 
     async captions(video, track, dir, signal) {
-      const result = await lookups(
+      const result = await captionDownloads(
         () =>
           exec(
             [
@@ -543,7 +543,6 @@ export const createYouTube = (tools: () => TYtDlp, log: { error(...args: unknown
             { signal, timeoutMs: 90_000, cwd: dir },
           ),
         signal,
-        true,
       );
       const file = Bun.file(path.join(dir, `captions.${track.id}.json3`));
       if (result.code !== 0) fail(result.stderr);
